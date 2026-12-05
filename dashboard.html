@@ -1,0 +1,700 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7f5">
+  <title>Neraca — Finance Control Center</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1d2b24;
+      --muted: #78857e;
+      --line: #e7ece8;
+      --paper: #f5f7f5;
+      --white: #fff;
+      --green: #157654;
+      --green-dark: #0e6043;
+      --green-pale: #eaf5ee;
+      --amber: #a76d24;
+      --amber-pale: #fff5e7;
+      --red: #b34f48;
+      --red-pale: #fdf0ef;
+      --blue: #4775a8;
+      --blue-pale: #edf3fa;
+      --purple: #775fa5;
+      --purple-pale: #f2eff9;
+      --shadow: 0 12px 32px rgb(22 49 35 / 7%);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-width: 320px; background: var(--paper); color: var(--ink); font-size: 13px; }
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+    a { color: inherit; text-decoration: none; }
+    .shell { min-height: 100vh; }
+    .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 5; display: flex; width: 248px; flex-direction: column; padding: 21px 14px 14px; border-right: 1px solid var(--line); background: var(--white); }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 2px 7px 21px; }
+    .brand-mark { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 11px; background: var(--green); color: white; }
+    .brand-mark svg { width: 19px; height: 19px; }
+    .brand-name { font-size: 17px; font-weight: 760; letter-spacing: -.7px; }
+    .brand-name small { display: block; margin-top: 2px; color: #97a39c; font-size: 8px; font-weight: 700; letter-spacing: 1.15px; }
+    .workspace { display: flex; align-items: center; gap: 9px; margin: 0 2px 19px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; }
+    .workspace-icon { display: grid; width: 30px; height: 30px; flex: none; place-items: center; border-radius: 8px; background: #edf4ef; color: var(--green); font-size: 11px; font-weight: 750; }
+    .workspace-copy { min-width: 0; flex: 1; }
+    .workspace-copy b, .workspace-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .workspace-copy b { font-size: 10px; }
+    .workspace-copy small { margin-top: 3px; color: #96a19b; font-size: 9px; }
+    .workspace > svg { width: 14px; color: #8c9891; }
+    .nav-label { padding: 0 9px 8px; color: #9aa59f; font-size: 8px; font-weight: 760; letter-spacing: 1.25px; }
+    .nav-list { display: grid; gap: 3px; overflow-y: auto; scrollbar-width: thin; }
+    .nav-link { display: flex; min-height: 35px; align-items: center; gap: 10px; padding: 0 10px; border-radius: 7px; color: #68756e; font-size: 10px; font-weight: 560; transition: background .15s, color .15s; }
+    .nav-link:hover { background: #f6f8f6; color: var(--ink); }
+    .nav-link.active { background: var(--green-pale); color: #126a49; font-weight: 700; }
+    .nav-icon { display: grid; width: 17px; height: 17px; flex: none; place-items: center; color: #829087; }
+    .nav-link.active .nav-icon { color: var(--green); }
+    .nav-icon svg { width: 16px; height: 16px; }
+    .nav-badge { margin-left: auto; padding: 3px 6px; border-radius: 10px; background: var(--amber-pale); color: var(--amber); font-size: 8px; font-weight: 750; }
+    .sidebar-bottom { margin-top: auto; padding-top: 12px; }
+    .user-box { display: flex; align-items: center; gap: 9px; padding: 12px 4px 2px; border-top: 1px solid var(--line); }
+    .user-avatar { display: grid; width: 29px; height: 29px; flex: none; place-items: center; border-radius: 50%; background: #edf2fb; color: #5875a0; font-size: 10px; font-weight: 750; }
+    .user-copy { min-width: 0; flex: 1; }
+    .user-copy b, .user-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .user-copy b { font-size: 9px; }
+    .user-copy small { margin-top: 3px; color: #96a19b; font-size: 8px; }
+    .main { min-height: 100vh; margin-left: 248px; }
+    .topbar { position: sticky; top: 0; z-index: 4; display: flex; height: 58px; align-items: center; justify-content: space-between; gap: 15px; padding: 0 31px; border-bottom: 1px solid var(--line); background: rgb(255 255 255 / 94%); backdrop-filter: blur(12px); }
+    .crumb { color: #87938c; font-size: 10px; }
+    .crumb span { margin: 0 8px; color: #c2cbc5; }
+    .crumb b { color: #35453c; font-weight: 650; }
+    .top-actions { display: flex; align-items: center; gap: 10px; }
+    .demo-chip { display: inline-flex; height: 27px; align-items: center; gap: 6px; padding: 0 9px; border: 1px solid #f0dfc5; border-radius: 20px; background: #fffaf1; color: #986a2e; font-size: 8px; font-weight: 750; letter-spacing: .15px; white-space: nowrap; }
+    .demo-chip i { width: 6px; height: 6px; border-radius: 50%; background: #d39a45; }
+    .period-select { height: 30px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: white; color: #637168; font-size: 9px; }
+    .top-avatar { display: grid; width: 28px; height: 28px; place-items: center; border: 0; border-radius: 50%; background: #edf2fb; color: #5875a0; font-size: 9px; font-weight: 750; }
+    .menu-toggle { display: none; width: 30px; height: 30px; place-items: center; border: 0; border-radius: 6px; background: transparent; color: #58675e; }
+    .content { width: min(100%, 1400px); margin: 0 auto; padding: 31px 32px 24px; }
+    .heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; margin-bottom: 20px; }
+    .eyebrow { margin: 0 0 7px; color: #91a097; font-size: 8px; font-weight: 750; letter-spacing: 1.2px; }
+    h1 { margin: 0 0 5px; font-size: 23px; font-weight: 720; letter-spacing: -.8px; }
+    .subtitle { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.55; }
+    .button { display: inline-flex; min-height: 33px; align-items: center; justify-content: center; gap: 7px; padding: 0 11px; border: 1px solid transparent; border-radius: 6px; font-size: 9px; font-weight: 700; transition: background .15s, border-color .15s; white-space: nowrap; }
+    .button svg { width: 14px; height: 14px; }
+    .button-primary { background: var(--green); color: white; }
+    .button-primary:hover { background: var(--green-dark); }
+    .button-secondary { border-color: var(--line); background: white; color: #5c6b62; }
+    .button-secondary:hover { border-color: #cbd7ce; background: #fbfcfb; }
+    .button-quiet { background: transparent; color: var(--green); }
+    .button:disabled { cursor: not-allowed; opacity: .55; }
+    .notice { display: flex; align-items: center; gap: 9px; margin: 0 0 15px; padding: 10px 12px; border: 1px solid #f0dfc5; border-radius: 7px; background: #fffaf1; color: #8a693b; font-size: 9px; line-height: 1.5; }
+    .notice svg { width: 15px; height: 15px; flex: none; }
+    .notice b { color: #795629; }
+    .metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 11px; margin-bottom: 14px; }
+    .metric-card, .panel, .module-card { border: 1px solid var(--line); border-radius: 8px; background: white; }
+    .metric-card { min-height: 109px; padding: 13px 14px; }
+    .metric-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #859189; font-size: 9px; }
+    .metric-head i { display: grid; width: 27px; height: 27px; place-items: center; border-radius: 7px; font-style: normal; }
+    .metric-head svg { width: 15px; height: 15px; }
+    .tone-green { background: var(--green-pale); color: var(--green); }
+    .tone-blue { background: var(--blue-pale); color: var(--blue); }
+    .tone-amber { background: var(--amber-pale); color: var(--amber); }
+    .tone-purple { background: var(--purple-pale); color: var(--purple); }
+    .metric-value { margin-top: 9px; font-size: 20px; font-weight: 730; letter-spacing: -.7px; }
+    .metric-foot { margin-top: 3px; color: #9aa59f; font-size: 8px; }
+    .panel { overflow: hidden; }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 12px; }
+    .panel-title { margin: 0; font-size: 11px; font-weight: 720; letter-spacing: -.15px; }
+    .panel-subtitle { margin: 4px 0 0; color: #929e97; font-size: 9px; }
+    .overview-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(230px, .8fr); gap: 13px; margin-bottom: 14px; }
+    .chart-legend { display: flex; gap: 14px; padding: 0 16px 5px; color: #78857e; font-size: 8px; }
+    .chart-legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .chart-legend i { width: 7px; height: 7px; border-radius: 2px; background: #39966b; }
+    .chart-legend .expense-dot { background: #dfa454; }
+    .chart { display: grid; height: 160px; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; padding: 0 17px 12px; border-bottom: 1px solid #f0f3f1; }
+    .chart-month { display: flex; min-width: 0; flex-direction: column; align-items: center; justify-content: flex-end; gap: 7px; }
+    .chart-bars { display: flex; width: 100%; height: 125px; align-items: flex-end; justify-content: center; gap: 4px; border-bottom: 1px solid #edf1ee; background: repeating-linear-gradient(to top, transparent 0, transparent 39px, #f3f5f3 40px); }
+    .chart-bar { width: min(30%, 18px); min-height: 3px; border-radius: 3px 3px 0 0; background: #39966b; }
+    .chart-bar.expense { background: #dfa454; }
+    .chart-label { color: #929e97; font-size: 8px; text-transform: capitalize; }
+    .quick-list { display: grid; padding: 0 15px 7px; }
+    .quick-row { display: flex; min-height: 46px; align-items: center; gap: 10px; border-top: 1px solid #f0f3f1; }
+    .quick-row:first-child { border-top: 0; }
+    .quick-icon { display: grid; width: 28px; height: 28px; flex: none; place-items: center; border-radius: 7px; background: #f2f6f3; color: #4a8064; }
+    .quick-icon svg { width: 14px; height: 14px; }
+    .quick-copy { min-width: 0; flex: 1; }
+    .quick-copy b { display: block; overflow: hidden; color: #526057; font-size: 9px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+    .quick-copy small { display: block; margin-top: 3px; color: #9aa59f; font-size: 8px; }
+    .quick-arrow { color: #a0aaa4; font-size: 15px; }
+    .module-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 9px; margin: 0 0 14px; }
+    .module-card { display: flex; min-height: 84px; flex-direction: column; align-items: flex-start; padding: 11px; text-align: left; transition: border-color .15s, transform .15s, box-shadow .15s; }
+    .module-card:hover { transform: translateY(-2px); border-color: #bdd9c8; box-shadow: 0 5px 14px rgb(22 49 35 / 6%); }
+    .module-card .nav-icon { width: 24px; height: 24px; margin-bottom: 7px; border-radius: 6px; background: #f1f6f2; color: #458362; }
+    .module-card .nav-icon svg { width: 14px; height: 14px; }
+    .module-card b { color: #45554b; font-size: 9px; font-weight: 700; }
+    .module-card small { margin-top: 4px; color: #99a49e; font-size: 8px; }
+    .table-toolbar { display: flex; align-items: center; gap: 7px; }
+    .search { display: flex; height: 29px; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--line); border-radius: 5px; background: white; color: #8e9a93; }
+    .search svg { width: 13px; height: 13px; flex: none; }
+    .search input { width: 130px; border: 0; outline: 0; color: var(--ink); font-size: 9px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    thead { background: #fafcfb; }
+    th { height: 31px; padding: 0 14px; color: #9aa59f; font-size: 7px; font-weight: 750; letter-spacing: .75px; white-space: nowrap; }
+    td { height: 41px; padding: 0 14px; border-top: 1px solid #f0f3f1; color: #627068; font-size: 9px; white-space: nowrap; }
+    td:first-child { color: #425349; font-weight: 640; }
+    .cell-secondary { display: block; margin-top: 3px; color: #98a39c; font-size: 8px; font-weight: 400; }
+    .table-empty { padding: 26px 12px; color: #95a19a; font-size: 9px; text-align: center; }
+    .status { display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px; border-radius: 12px; background: #eff7f1; color: #47805d; font-size: 8px; font-weight: 650; }
+    .status::before { width: 5px; height: 5px; border-radius: 50%; background: #58a36f; content: ""; }
+    .status.warning { background: var(--amber-pale); color: #9c6e2d; }
+    .status.warning::before { background: #cf984b; }
+    .status.danger { background: var(--red-pale); color: #a6514b; }
+    .status.danger::before { background: #c7655d; }
+    .status.info { background: var(--blue-pale); color: #5077a4; }
+    .status.info::before { background: #6b90ba; }
+    .table-foot { display: flex; min-height: 35px; align-items: center; justify-content: space-between; gap: 10px; padding: 0 14px; border-top: 1px solid #f0f3f1; color: #99a49e; font-size: 8px; }
+    .table-foot button { border: 0; background: none; color: var(--green); font-size: 8px; font-weight: 700; }
+    .content-grid { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 13px; align-items: start; }
+    .info-panel { padding: 14px; }
+    .info-panel h2 { margin: 0 0 5px; font-size: 10px; }
+    .info-panel p { margin: 0; color: #8a978f; font-size: 9px; line-height: 1.6; }
+    .info-list { display: grid; gap: 11px; margin-top: 13px; }
+    .info-item { display: flex; align-items: flex-start; gap: 8px; color: #637168; font-size: 8px; line-height: 1.45; }
+    .info-check { display: grid; width: 15px; height: 15px; flex: none; place-items: center; border-radius: 50%; background: var(--green-pale); color: var(--green); font-size: 9px; }
+    .record-cell { display: flex; align-items: center; gap: 8px; }
+    .record-avatar { display: grid; width: 25px; height: 25px; flex: none; place-items: center; border-radius: 7px; background: #f0f4f1; color: #647a6b; font-size: 8px; font-weight: 750; }
+    .lane-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 0 14px 14px; }
+    .lane { overflow: hidden; border: 1px solid var(--line); border-radius: 7px; background: #fafcfb; }
+    .lane-head { display: flex; align-items: center; justify-content: space-between; padding: 10px; border-bottom: 1px solid var(--line); color: #5b6b61; font-size: 9px; font-weight: 700; }
+    .lane-head span { display: grid; width: 18px; height: 18px; place-items: center; border-radius: 50%; background: white; color: #78867d; font-size: 8px; }
+    .lane-item { margin: 8px; padding: 9px; border: 1px solid var(--line); border-radius: 6px; background: white; }
+    .lane-item b { display: block; color: #45554b; font-size: 8px; }
+    .lane-item small { display: block; margin-top: 4px; color: #95a099; font-size: 8px; }
+    .lane-item .status { margin-top: 7px; }
+    .tree-cell { display: flex; align-items: center; gap: 7px; }
+    .tree-indent { display: inline-block; flex: none; }
+    .tree-branch { color: #b1bdb5; }
+    .toolbar-filter { height: 29px; padding: 0 8px; border: 1px solid var(--line); border-radius: 5px; background: white; color: #69766e; font-size: 9px; }
+    .footer { padding: 17px 2px 0; color: #a2aca6; font-size: 8px; }
+    .footer span { padding: 0 5px; color: #ccd3cf; }
+    .footer-right { float: right; }
+    .modal-backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 18px; background: rgb(16 35 26 / 46%); backdrop-filter: blur(2px); }
+    .modal { width: min(450px, 100%); overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: white; box-shadow: var(--shadow); }
+    .modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 17px 18px; border-bottom: 1px solid var(--line); }
+    .modal-head h2 { margin: 0; font-size: 14px; letter-spacing: -.25px; }
+    .modal-head p { margin: 5px 0 0; color: #8c9891; font-size: 9px; line-height: 1.45; }
+    .modal-close { display: grid; width: 26px; height: 26px; flex: none; place-items: center; border: 0; border-radius: 5px; background: transparent; color: #839087; font-size: 18px; }
+    .modal-close:hover { background: #f2f5f3; }
+    .modal-body { display: grid; gap: 12px; padding: 16px 18px; }
+    .field { display: grid; gap: 6px; color: #58665e; font-size: 9px; font-weight: 650; }
+    .field input, .field select, .field textarea { width: 100%; min-height: 34px; padding: 7px 9px; border: 1px solid #e3e9e5; border-radius: 5px; outline: 0; background: white; color: #3f4e45; font-size: 9px; font-weight: 400; }
+    .field textarea { min-height: 67px; resize: vertical; }
+    .field input:focus, .field select:focus, .field textarea:focus { border-color: #80b89a; box-shadow: 0 0 0 3px #eaf5ee; }
+    .modal-note { padding: 9px; border-radius: 5px; background: #f5f8f5; color: #75827a; font-size: 8px; line-height: 1.5; }
+    .modal-foot { display: flex; justify-content: flex-end; gap: 7px; padding: 12px 18px; border-top: 1px solid var(--line); background: #fcfdfc; }
+    .toast { position: fixed; right: 20px; bottom: 20px; z-index: 30; display: flex; max-width: min(360px, calc(100vw - 32px)); align-items: center; gap: 9px; padding: 11px 14px; border: 1px solid #cce3d3; border-radius: 7px; background: #f3faf5; box-shadow: var(--shadow); color: #316749; font-size: 9px; font-weight: 600; animation: toast-in .18s ease-out; }
+    .toast svg { width: 15px; height: 15px; flex: none; }
+    @keyframes toast-in { from { transform: translateY(6px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    @media (max-width: 1120px) {
+      .module-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .content { padding-right: 22px; padding-left: 22px; }
+      .topbar { padding-right: 22px; padding-left: 22px; }
+      .sidebar { width: 226px; }
+      .main { margin-left: 226px; }
+    }
+    @media (max-width: 880px) {
+      .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .overview-grid { grid-template-columns: minmax(0, 1.2fr) minmax(210px, .8fr); }
+      .module-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .content-grid { grid-template-columns: minmax(0, 1fr); }
+      .info-panel { order: 2; }
+    }
+    @media (max-width: 680px) {
+      .sidebar { width: 248px; transform: translateX(-100%); transition: transform .2s ease; box-shadow: var(--shadow); }
+      .sidebar.open { transform: translateX(0); }
+      .main { margin-left: 0; }
+      .topbar { height: 53px; gap: 8px; padding: 0 12px; }
+      .menu-toggle { display: grid; flex: none; }
+      .crumb { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .crumb span { margin: 0 5px; }
+      .top-actions { gap: 6px; }
+      .period-select { max-width: 110px; height: 28px; font-size: 8px; }
+      .demo-chip { height: 25px; padding: 0 7px; font-size: 7px; }
+      .top-avatar { display: none; }
+      .content { padding: 23px 13px 17px; }
+      .heading { align-items: flex-start; gap: 9px; }
+      h1 { font-size: 19px; }
+      .heading .button { min-height: 31px; padding: 0 8px; font-size: 8px; }
+      .heading .button svg { width: 12px; height: 12px; }
+      .overview-grid { grid-template-columns: minmax(0, 1fr); }
+      .module-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+      .module-card { min-height: 77px; padding: 9px; }
+      .lane-grid { grid-template-columns: minmax(0, 1fr); }
+      .table-toolbar .button { min-width: 31px; padding: 0 7px; font-size: 0; }
+      .table-toolbar .button svg { width: 14px; height: 14px; }
+      .search input { width: 85px; }
+      .panel-head { padding-right: 11px; padding-left: 11px; }
+      th, td { padding-right: 10px; padding-left: 10px; }
+      .table-foot { padding: 0 10px; }
+      .footer-right { display: block; float: none; margin-top: 3px; }
+      .toast { right: 12px; bottom: 12px; }
+    }
+    @media (max-width: 390px) {
+      .metric-grid { gap: 7px; }
+      .metric-card { min-height: 101px; padding: 10px; }
+      .metric-value { font-size: 17px; }
+      .period-select { max-width: 92px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar" aria-label="Navigasi utama">
+      <a class="brand" href="#" data-page="overview" aria-label="Neraca, ringkasan">
+        <span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5z"/><path d="M4 6h13M8 9h8M8 13h8M8 17h5"/></svg></span>
+        <span class="brand-name">Neraca<small>FINANCE CONTROL CENTER</small></span>
+      </a>
+      <div class="workspace">
+        <span class="workspace-icon">PD</span><span class="workspace-copy"><b>Programmerdistro</b><small>Workspace perusahaan</small></span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+      </div>
+      <div class="nav-label">WORKSPACE</div>
+      <nav class="nav-list" id="navigation"></nav>
+      <div class="sidebar-bottom">
+        <div class="nav-label">PREFERENSI</div>
+        <a class="nav-link" href="#" data-action="settings"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4L7.3 15a8 8 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a8 8 0 0 1-.1 2Z"/></svg></span>Pengaturan</a>
+        <div class="user-box"><span class="user-avatar">RA</span><span class="user-copy"><b>Rian Admin</b><small>Administrator keuangan</small></span></div>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <button class="menu-toggle" id="menuToggle" aria-label="Buka navigasi"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+        <div class="crumb">Workspace <span>/</span> <b id="breadcrumb">Ringkasan</b></div>
+        <div class="top-actions"><span class="demo-chip"><i></i>SIMULASI · DATA CONTOH</span><select class="period-select" aria-label="Periode pembukuan"><option>Desember 2026</option><option>November 2026</option><option>Oktober 2026</option></select><button class="top-avatar" title="Rian Admin">RA</button></div>
+      </header>
+      <div class="content" id="content" aria-live="polite"></div>
+    </main>
+  </div>
+  <div id="overlay-root"></div>
+  <div id="toast-root" aria-live="polite"></div>
+  <script>
+    (() => {
+      const icon = (name) => {
+        const paths = {
+          overview: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="13" width="7" height="8" rx="1"/>',
+          coa: '<path d="M4 5h7v5H4zM13 14h7v5h-7zM4 14h7v5H4z"/><path d="M7.5 10v2.5h9V14"/>',
+          dimensions: '<circle cx="8" cy="8" r="4"/><circle cx="16" cy="16" r="4"/><path d="m11 11 2 2"/>',
+          recurring: '<path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9A7 7 0 0 1 18 6l2 2M4 16l2 2a7 7 0 0 0 12.5-3"/>',
+          accrual: '<path d="M12 3v18M17 7.5c0-1.7-2.2-3-5-3s-5 1.3-5 3 2 2.6 5 3 5 1.3 5 3-2.2 3-5 3-5-1.3-5-3"/>',
+          approval: '<path d="m5 12 4 4L19 6"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>',
+          ap: '<path d="M4 4h16v16H4z"/><path d="M8 8h8M8 12h8M8 16h4"/>',
+          ar: '<path d="M4 4h16v16H4z"/><path d="M8 8h8M8 12h5M8 16h8"/><path d="m16 11 2 2-2 2"/>',
+          cash: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M8 14h2M16 14h1"/>',
+          inventory: '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 8 9 5 9-5M3 8v9l9 5 9-5V8M12 13v9"/>',
+          assets: '<path d="M4 20h16M6 20V8l6-4 6 4v12M9 10h6M9 14h6"/>',
+          tax: '<path d="M12 3 4 6v5c0 5 3.4 8.3 8 10 4.6-1.7 8-5 8-10V6l-8-3Z"/><path d="M9 12h6M12 9v6"/>',
+          period: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M9 15l2 2 4-4"/>',
+          audit: '<path d="M4 4h16v16H4z"/><path d="M8 8h8M8 12h8M8 16h4"/>',
+          plus: '<path d="M12 5v14M5 12h14"/>',
+          search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+          download: '<path d="M12 3v12m-5-5 5 5 5-5"/><path d="M5 17v3h14v-3"/>',
+          arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
+          check: '<path d="m5 12 4 4L19 6"/>',
+          alert: '<path d="M10.3 3.9 2.7 17a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4m0 4h.01"/>',
+          bank: '<path d="m3 9 9-6 9 6M4 10h16M5 10v9m4-9v9m6-9v9m4-9v9M3 21h18"/>',
+          clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
+        };
+        return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.overview}</svg>`;
+      };
+      const modules = [
+        { id: 'overview', name: 'Ringkasan', icon: 'overview', group: 'utama', desc: 'Ikhtisar keuangan' },
+        { id: 'coa', name: 'Bagan akun', icon: 'coa', group: 'fondasi', desc: 'Struktur CoA bertingkat' },
+        { id: 'dimensions', name: 'Dimensi wajib', icon: 'dimensions', group: 'fondasi', desc: 'Cost center & project' },
+        { id: 'recurring', name: 'Jurnal berulang', icon: 'recurring', group: 'jurnal', desc: 'Jadwal posting rutin' },
+        { id: 'accrual', name: 'Akrual & pembalik', icon: 'accrual', group: 'jurnal', desc: 'Jadwal accrual' },
+        { id: 'approval', name: 'Persetujuan', icon: 'approval', group: 'jurnal', desc: 'Maker · checker · approver', badge: '3' },
+        { id: 'ap', name: 'Hutang usaha · AP', icon: 'ap', group: 'operasional', desc: 'Tagihan pemasok' },
+        { id: 'ar', name: 'Piutang usaha · AR', icon: 'ar', group: 'operasional', desc: 'Invoice pelanggan' },
+        { id: 'cash', name: 'Kas & bank', icon: 'cash', group: 'operasional', desc: 'Rekening & rekonsiliasi' },
+        { id: 'inventory', name: 'Persediaan', icon: 'inventory', group: 'operasional', desc: 'Stok & pergerakan' },
+        { id: 'assets', name: 'Aset tetap', icon: 'assets', group: 'operasional', desc: 'Register & penyusutan' },
+        { id: 'tax', name: 'Pajak', icon: 'tax', group: 'kontrol', desc: 'Pemetaan & ringkasan pajak' },
+        { id: 'period', name: 'Tutup periode', icon: 'period', group: 'kontrol', desc: 'Lock bertingkat' },
+        { id: 'audit', name: 'Audit log', icon: 'audit', group: 'kontrol', desc: 'Jejak aktivitas' }
+      ];
+      const tableModules = {
+        coa: {
+          title: 'Bagan akun multi-level', subtitle: 'Kelola hierarki akun dan pengaturan posting buku besar.',
+          action: 'Tambah akun', icon: 'plus', search: true,
+          metrics: [['TOTAL AKUN', '128', '6 grup akun utama', 'coa'], ['AKUN POSTING', '96', 'Dapat menerima transaksi', 'approval'], ['AKUN NONAKTIF', '4', 'Tidak dapat dipilih', 'period'], ['LEVEL TERDALAM', '4 level', 'Grup → sub-akun', 'dimensions']],
+          columns: ['KODE & NAMA AKUN', 'TIPE', 'INDUK', 'SALDO NORMAL', 'STATUS'],
+          rows: [
+            ['1-0000 · Aset', 'Grup akun', '—', 'Debit', 'Aktif', 0],
+            ['1-1000 · Aset lancar', 'Sub-grup', '1-0000 · Aset', 'Debit', 'Aktif', 1],
+            ['1-1100 · Kas dan setara kas', 'Sub-grup', '1-1000 · Aset lancar', 'Debit', 'Aktif', 2],
+            ['1-1101 · Kas kecil', 'Akun posting', '1-1100 · Kas dan setara kas', 'Debit', 'Aktif', 3],
+            ['1-1102 · Bank operasional', 'Akun posting', '1-1100 · Kas dan setara kas', 'Debit', 'Aktif', 3],
+            ['1-1200 · Piutang usaha', 'Akun posting', '1-1000 · Aset lancar', 'Debit', 'Aktif', 2],
+            ['2-0000 · Liabilitas', 'Grup akun', '—', 'Kredit', 'Aktif', 0],
+            ['2-1100 · Hutang usaha', 'Akun posting', '2-0000 · Liabilitas', 'Kredit', 'Aktif', 1],
+            ['4-0000 · Pendapatan', 'Grup akun', '—', 'Kredit', 'Aktif', 0]
+          ],
+          note: 'Hierarki akun', noteText: 'Susun grup, sub-grup, dan akun posting. Hanya akun posting yang dapat dipilih pada jurnal.',
+          checks: ['Kode akun unik dalam bagan akun.', 'Akun induk bersifat non-posting.', 'Akun yang sudah dipakai tidak dihapus; ubah statusnya menjadi nonaktif.']
+        },
+        dimensions: {
+          title: 'Dimensi wajib', subtitle: 'Atur dimensi yang harus dilengkapi pada transaksi berdasarkan akun.',
+          action: 'Tambah aturan', icon: 'plus', search: true,
+          metrics: [['DIMENSI AKTIF', '4', 'Cost center, proyek, lokasi, divisi', 'dimensions'], ['ATURAN WAJIB', '12', 'Berlaku pada akun terpilih', 'approval'], ['PENGECUALIAN', '2', 'Pengecualian terdokumentasi', 'period'], ['TRANSAKSI DIPERIKSA', '100%', 'Validasi sebelum posting', 'coa']],
+          columns: ['AKUN / RENTANG', 'DIMENSI', 'KETENTUAN', 'CONTOH NILAI', 'STATUS'],
+          rows: [
+            ['Beban gaji · 6-1100', 'Cost center', 'Wajib diisi', 'CC-OPS · Operasional', 'Wajib'],
+            ['Beban gaji · 6-1100', 'Divisi', 'Wajib diisi', 'D-OPS · Operations', 'Wajib'],
+            ['Beban perjalanan · 6-2400', 'Proyek', 'Wajib diisi', 'PRJ-026 · Implementasi', 'Wajib'],
+            ['Beban pemasaran · 6-3100', 'Cost center', 'Wajib diisi', 'CC-MKT · Marketing', 'Wajib'],
+            ['Aset tetap · 1-3000', 'Lokasi', 'Wajib diisi', 'JKT-01 · Kantor Jakarta', 'Wajib'],
+            ['Pendapatan · 4-0000', 'Divisi', 'Opsional', 'D-SALES · Penjualan', 'Opsional']
+          ],
+          note: 'Validasi dimensi', noteText: 'Transaksi pada akun dengan dimensi wajib harus menyertakan nilai yang aktif sebelum dapat diajukan atau diposting.',
+          checks: ['Aturan dapat ditetapkan per akun atau rentang akun.', 'Sumber transaksi AP, AR, dan jurnal mengikuti aturan yang sama.', 'Perubahan aturan hanya berlaku untuk transaksi baru.']
+        },
+        recurring: {
+          title: 'Jurnal berulang', subtitle: 'Jadwal otomatis untuk transaksi rutin dengan rincian jurnal tersimpan.',
+          action: 'Buat jadwal', icon: 'plus', search: true,
+          metrics: [['JADWAL AKTIF', '8', 'Jadwal berjalan', 'recurring'], ['POSTING BULAN INI', '5', 'Dibuat sesuai jadwal', 'approval'], ['MENUNGGU REVIEW', '2', 'Perlu diperiksa', 'accrual'], ['JADWAL BERIKUTNYA', '05 Des', 'Sewa kantor pusat', 'period']],
+          columns: ['NAMA JADWAL', 'FREKUENSI', 'JADWAL BERIKUTNYA', 'NILAI', 'PEMILIK', 'STATUS'],
+          rows: [
+            ['Sewa kantor pusat', 'Bulanan · tanggal 5', '05 Des 2026', 'Rp 42.500.000', 'Ayu P.', 'Aktif'],
+            ['Langganan cloud', 'Bulanan · tanggal 1', '01 Des 2026', 'Rp 8.750.000', 'Rian A.', 'Review'],
+            ['Amortisasi asuransi', 'Bulanan · tanggal 28', '28 Des 2026', 'Rp 3.200.000', 'Ayu P.', 'Aktif'],
+            ['Biaya layanan bank', 'Bulanan · tanggal akhir', '31 Des 2026', 'Variabel', 'Budi S.', 'Aktif'],
+            ['Kantor cabang Bandung', 'Bulanan · tanggal 5', '05 Des 2026', 'Rp 15.000.000', 'Rian A.', 'Aktif']
+          ],
+          note: 'Sebelum posting', noteText: 'Jadwal dapat membuat draft jurnal untuk ditinjau sebelum posting. Periksa saldo, tanggal, akun, dan dimensi.',
+          checks: ['Tanggal posting menyesuaikan akhir bulan bila diperlukan.', 'Jadwal dapat dijeda tanpa menghapus riwayat.', 'Setiap jurnal yang dihasilkan mengikuti alur approval.']
+        },
+        accrual: {
+          title: 'Akrual & auto-reversal', subtitle: 'Catat beban atau pendapatan akrual dengan tanggal pembalik yang terjadwal.',
+          action: 'Buat akrual', icon: 'plus', search: true,
+          metrics: [['AKRUAL AKTIF', '12', 'Masih berjalan', 'accrual'], ['PEMBALIK MENDATANG', '4', 'Dalam 7 hari', 'period'], ['MENUNGGU APPROVAL', '2', 'Belum diposting', 'approval'], ['NILAI AKRUAL', 'Rp 286 jt', 'Saldo periode ini', 'cash']],
+          columns: ['REFERENSI / DESKRIPSI', 'TANGGAL AKRUAL', 'TANGGAL PEMBALIK', 'NILAI', 'PEMILIK', 'STATUS'],
+          rows: [
+            ['ACR-26-118 · Bonus November', '30 Nov 2026', '01 Des 2026', 'Rp 85.000.000', 'Rian A.', 'Pembalik terjadwal'],
+            ['ACR-26-117 · Listrik kantor', '30 Nov 2026', '01 Des 2026', 'Rp 12.400.000', 'Ayu P.', 'Menunggu approval'],
+            ['ACR-26-116 · Jasa profesional', '30 Nov 2026', '15 Des 2026', 'Rp 35.000.000', 'Budi S.', 'Terposting'],
+            ['ACR-26-115 · Bunga pinjaman', '30 Nov 2026', '01 Des 2026', 'Rp 8.600.000', 'Rian A.', 'Pembalik terjadwal'],
+            ['ACR-26-114 · Beban logistik', '30 Nov 2026', '01 Des 2026', 'Rp 17.250.000', 'Ayu P.', 'Terposting']
+          ],
+          note: 'Tanggal pembalik', noteText: 'Jurnal pembalik adalah transaksi baru yang merujuk ke akrual asal. Pastikan tanggal pembalik masih dalam periode terbuka.',
+          checks: ['Referensi jurnal asal tetap tercatat.', 'Pembalik tidak dibuat jika periode target terkunci.', 'Tinjau jumlah dan dimensi sebelum menyetujui.']
+        },
+        approval: {
+          title: 'Persetujuan jurnal', subtitle: 'Pisahkan peran pembuat, pemeriksa, dan penyetuju sebelum posting.',
+          action: 'Lihat kebijakan', icon: 'approval', search: true,
+          metrics: [['ANTRIAN SAYA', '3', 'Menunggu tindakan', 'approval'], ['MAKER', '8', 'Pengajuan hari ini', 'dimensions'], ['CHECKER', '5', 'Pemeriksaan berjalan', 'recurring'], ['APPROVER', '3', 'Menunggu keputusan', 'accrual']],
+          columns: ['NOMOR / DESKRIPSI', 'DIAJUKAN OLEH', 'NILAI', 'TAHAP SAAT INI', 'DIAJUKAN', 'STATUS'],
+          rows: [
+            ['JV-2026-0842 · Biaya perjalanan dinas', 'Maya K. · Maker', 'Rp 12.450.000', 'Checker · Budi S.', 'Hari ini, 10:42', 'Menunggu review'],
+            ['JV-2026-0841 · Pembelian perlengkapan', 'Ayu P. · Maker', 'Rp 6.800.000', 'Approver · Rian A.', 'Hari ini, 09:17', 'Menunggu approval'],
+            ['JV-2026-0838 · Akrual bonus', 'Rian A. · Maker', 'Rp 85.000.000', 'Approver · Direktur', 'Kemarin, 16:03', 'Menunggu approval'],
+            ['JV-2026-0835 · Biaya langganan', 'Maya K. · Maker', 'Rp 4.200.000', 'Selesai', 'Kemarin, 14:29', 'Disetujui']
+          ],
+          lanes: [['Maker', [['JV-2026-0842', 'Biaya perjalanan · Maya K.', 'Diajukan']]], ['Checker', [['JV-2026-0842', 'Biaya perjalanan · Budi S.', 'Perlu diperiksa'], ['JV-2026-0839', 'Pembelian aset · Ayu P.', 'Perlu diperiksa']]], ['Approver', [['JV-2026-0841', 'Perlengkapan · Rian A.', 'Menunggu'], ['JV-2026-0838', 'Akrual bonus · Direktur', 'Menunggu']]]],
+          note: 'Pemisahan tugas', noteText: 'Peran pembuat, pemeriksa, dan penyetuju ditampilkan sebagai simulasi. Tetapkan matriks otorisasi sebelum dipakai pada sistem operasional.',
+          checks: ['Maker mengajukan transaksi dan tidak menyetujui transaksinya sendiri.', 'Checker memeriksa akun, bukti, dimensi, dan keseimbangan.', 'Approver memberi keputusan akhir sesuai batas kewenangan.']
+        },
+        ap: {
+          title: 'Hutang usaha · AP', subtitle: 'Pantau tagihan pemasok, tanggal jatuh tempo, dan status pembayarannya.',
+          action: 'Catat tagihan', icon: 'plus', search: true,
+          metrics: [['TOTAL HUTANG', 'Rp 842 jt', 'Saldo tagihan terbuka', 'ap'], ['JATUH TEMPO 7 HARI', 'Rp 126 jt', 'Perlu dijadwalkan', 'period'], ['MENUNGGU APPROVAL', '6', 'Tagihan pemasok', 'approval'], ['PEMASOK AKTIF', '34', 'Periode berjalan', 'dimensions']],
+          columns: ['PEMASOK / NOMOR TAGIHAN', 'TANGGAL', 'JATUH TEMPO', 'NILAI', 'SISA', 'STATUS'],
+          rows: [
+            ['PT Sumber Logistik · INV-8821', '21 Nov 2026', '05 Des 2026', 'Rp 48.500.000', 'Rp 48.500.000', 'Jatuh tempo'],
+            ['CV Karya Digital · KD-1110', '20 Nov 2026', '10 Des 2026', 'Rp 18.750.000', 'Rp 18.750.000', 'Terjadwal'],
+            ['PT Prima Energi · PE-2026-99', '18 Nov 2026', '03 Des 2026', 'Rp 32.100.000', 'Rp 32.100.000', 'Menunggu approval'],
+            ['PT Cipta Ruang · CR-441', '15 Nov 2026', '15 Des 2026', 'Rp 72.000.000', 'Rp 36.000.000', 'Dibayar sebagian'],
+            ['UD Mitra Niaga · MN-7782', '12 Nov 2026', '27 Nov 2026', 'Rp 9.850.000', 'Rp 9.850.000', 'Terlambat']
+          ],
+          note: 'Siklus hutang', noteText: 'Cocokkan invoice pemasok dengan dokumen pendukung dan penerimaan barang/jasa sebelum menjadwalkan pembayaran.',
+          checks: ['Invoice duplikat harus ditandai sebelum pencatatan.', 'Pembayaran parsial mempertahankan saldo tersisa.', 'Posting AP dan kas/bank perlu mengikuti approval.']
+        },
+        ar: {
+          title: 'Piutang usaha · AR', subtitle: 'Kelola invoice pelanggan, penerimaan, dan umur piutang.',
+          action: 'Buat invoice', icon: 'plus', search: true,
+          metrics: [['PIUTANG TERBUKA', 'Rp 1,24 M', 'Saldo belum tertagih', 'ar'], ['JATUH TEMPO 7 HARI', 'Rp 214 jt', 'Prioritas penagihan', 'period'], ['TERLAMBAT', 'Rp 86 jt', 'Perlu tindak lanjut', 'accrual'], ['PELANGGAN AKTIF', '52', 'Memiliki transaksi', 'dimensions']],
+          columns: ['PELANGGAN / NOMOR INVOICE', 'TANGGAL', 'JATUH TEMPO', 'NILAI', 'SISA', 'STATUS'],
+          rows: [
+            ['PT Aruna Teknologi · INV-2026-188', '20 Nov 2026', '20 Des 2026', 'Rp 145.000.000', 'Rp 145.000.000', 'Belum jatuh tempo'],
+            ['CV Karya Mandiri · INV-2026-184', '17 Nov 2026', '02 Des 2026', 'Rp 68.500.000', 'Rp 68.500.000', 'Jatuh tempo'],
+            ['PT Lintas Niaga · INV-2026-180', '11 Nov 2026', '26 Nov 2026', 'Rp 86.000.000', 'Rp 86.000.000', 'Terlambat'],
+            ['PT Satu Data · INV-2026-177', '08 Nov 2026', '08 Des 2026', 'Rp 92.000.000', 'Rp 46.000.000', 'Dibayar sebagian'],
+            ['PT Bumi Pangan · INV-2026-171', '03 Nov 2026', '03 Des 2026', 'Rp 31.250.000', 'Rp 31.250.000', 'Jatuh tempo']
+          ],
+          note: 'Pemantauan piutang', noteText: 'Status jatuh tempo dihitung dari tanggal invoice dan syarat pembayaran yang disepakati dengan pelanggan.',
+          checks: ['Penerimaan dialokasikan ke invoice terkait.', 'Saldo yang belum dibayar tetap terlihat setelah pembayaran parsial.', 'Catatan follow-up penagihan tidak menggantikan bukti penerimaan.']
+        },
+        cash: {
+          title: 'Kas & bank', subtitle: 'Lihat saldo rekening dan progres pencocokan transaksi bank.',
+          action: 'Rekonsiliasi', icon: 'bank', search: true,
+          metrics: [['SALDO BUKU', 'Rp 3,86 M', 'Gabungan rekening aktif', 'cash'], ['BELUM COCOK', '18 transaksi', 'Perlu rekonsiliasi', 'period'], ['KAS KECIL', 'Rp 12,5 jt', 'Saldo tercatat', 'ap'], ['REKENING AKTIF', '4', 'Bank & kas', 'dimensions']],
+          columns: ['REKENING', 'BANK / MATA UANG', 'SALDO BUKU', 'SALDO BANK', 'SELISIH', 'STATUS'],
+          rows: [
+            ['Bank operasional · 1102', 'BCA · IDR', 'Rp 2.845.000.000', 'Rp 2.812.500.000', 'Rp 32.500.000', 'Perlu cocok'],
+            ['Bank payroll · 1103', 'Mandiri · IDR', 'Rp 785.000.000', 'Rp 785.000.000', 'Rp 0', 'Rekonsiliasi'],
+            ['Bank USD · 1104', 'BCA · USD', 'USD 14.250', 'USD 14.250', 'USD 0', 'Rekonsiliasi'],
+            ['Kas kecil · 1101', 'Kas kantor · IDR', 'Rp 12.500.000', 'Rp 12.500.000', 'Rp 0', 'Rekonsiliasi']
+          ],
+          note: 'Rekonsiliasi bank', noteText: 'Bandingkan mutasi bank dengan transaksi buku. Selisih perlu ditelusuri; jangan membuat jurnal penyesuaian tanpa bukti.',
+          checks: ['Tentukan rekening dan rentang tanggal statement.', 'Cocokkan transaksi berdasarkan tanggal, referensi, dan nilai.', 'Dokumentasikan item outstanding dan saldo selisih.']
+        },
+        inventory: {
+          title: 'Persediaan', subtitle: 'Pantau kuantitas, nilai persediaan, dan pergerakan barang.',
+          action: 'Catat pergerakan', icon: 'plus', search: true,
+          metrics: [['NILAI PERSEDIAAN', 'Rp 2,18 M', 'Nilai tercatat', 'inventory'], ['SKU AKTIF', '246', 'Di seluruh lokasi', 'coa'], ['STOK MENIPIS', '7 item', 'Di bawah batas minimum', 'period'], ['MENUNGGU PENERIMAAN', '12', 'Dokumen barang', 'approval']],
+          columns: ['SKU / NAMA BARANG', 'LOKASI', 'KUANTITAS', 'NILAI STOK', 'MIN. STOK', 'STATUS'],
+          rows: [
+            ['SKU-001 · Kabel jaringan Cat6', 'Gudang Jakarta', '1.240 unit', 'Rp 186.000.000', '200 unit', 'Tersedia'],
+            ['SKU-014 · Router enterprise', 'Gudang Jakarta', '18 unit', 'Rp 216.000.000', '12 unit', 'Tersedia'],
+            ['SKU-027 · SSD NVMe 1TB', 'Gudang Bandung', '8 unit', 'Rp 28.800.000', '15 unit', 'Stok menipis'],
+            ['SKU-039 · Switch 24-port', 'Gudang Surabaya', '0 unit', 'Rp 0', '5 unit', 'Habis'],
+            ['SKU-052 · Access point Wi-Fi 6', 'Gudang Jakarta', '42 unit', 'Rp 126.000.000', '10 unit', 'Tersedia']
+          ],
+          note: 'Kontrol persediaan', noteText: 'Metode valuasi, cut-off, dan pencatatan akuntansi persediaan harus dikonfirmasi sebelum digunakan untuk pembukuan.',
+          checks: ['Mutasi stok perlu memiliki referensi dokumen.', 'Stok minimum berfungsi sebagai peringatan, bukan pemesanan otomatis.', 'Lakukan rekonsiliasi stok fisik sesuai kebijakan.']
+        },
+        assets: {
+          title: 'Aset tetap', subtitle: 'Register aset, umur manfaat, dan jadwal penyusutan.',
+          action: 'Daftarkan aset', icon: 'plus', search: true,
+          metrics: [['NILAI PEROLEHAN', 'Rp 4,72 M', 'Aset aktif terdaftar', 'assets'], ['AKUMULASI PENYUSUTAN', 'Rp 618 jt', 'Tercatat s.d. Nov 2026', 'accrual'], ['PENYUSUTAN BULAN INI', 'Rp 64,8 jt', 'Estimasi terjadwal', 'period'], ['MENUNGGU REVIEW', '3 aset', 'Perlu verifikasi data', 'approval']],
+          columns: ['KODE / NAMA ASET', 'TANGGAL PEROLEHAN', 'NILAI PEROLEHAN', 'UMUR MANFAAT', 'NILAI BUKU', 'STATUS'],
+          rows: [
+            ['FA-0012 · Server rack pusat', '15 Mar 2025', 'Rp 850.000.000', '8 tahun', 'Rp 770.312.500', 'Aktif'],
+            ['FA-0019 · Kendaraan operasional', '01 Jun 2025', 'Rp 465.000.000', '5 tahun', 'Rp 325.500.000', 'Aktif'],
+            ['FA-0026 · Perangkat jaringan', '12 Jan 2026', 'Rp 280.000.000', '4 tahun', 'Rp 216.875.000', 'Aktif'],
+            ['FA-0031 · Renovasi kantor', '01 Apr 2026', 'Rp 1.200.000.000', '10 tahun', 'Rp 1.110.000.000', 'Aktif'],
+            ['FA-0037 · Laptop tim engineering', '20 Okt 2026', 'Rp 126.000.000', '4 tahun', 'Rp 123.375.000', 'Review']
+          ],
+          note: 'Kebijakan penyusutan', noteText: 'Perhitungan pada prototipe ini merupakan contoh. Tetapkan metode, umur manfaat, nilai residu, dan tanggal mulai sesuai kebijakan akuntansi.',
+          checks: ['Aset memiliki kode unik dan dokumen perolehan.', 'Perubahan estimasi bermanfaat perlu jejak persetujuan.', 'Pelepasan aset harus menghentikan jadwal penyusutan.']
+        },
+        tax: {
+          title: 'Pajak & pemetaan', subtitle: 'Atur kode pajak dan tinjau ringkasan transaksi berdasarkan tarif.',
+          action: 'Tambah kode pajak', icon: 'plus', search: true,
+          metrics: [['PAJAK KELUARAN', 'Rp 184 jt', 'Periode berjalan', 'tax'], ['PAJAK MASUKAN', 'Rp 96 jt', 'Perlu validasi dokumen', 'approval'], ['KODE PAJAK AKTIF', '8', 'Pemetaan akun tersedia', 'coa'], ['PELAPORAN', 'Des 2026', 'Periode belum ditutup', 'period']],
+          columns: ['KODE PAJAK', 'JENIS', 'TARIF', 'PEMETAAN AKUN', 'DOKUMEN', 'STATUS'],
+          rows: [
+            ['PPN-KEL-12', 'PPN keluaran', '12%', '2-2100 · Hutang PPN', 'Faktur pajak', 'Aktif'],
+            ['PPN-MAS-12', 'PPN masukan', '12%', '1-1300 · PPN dibayar dimuka', 'Faktur pajak', 'Aktif'],
+            ['PPh-23-JASA', 'PPh 23 dipotong', '2%', '2-2200 · Hutang PPh', 'Bukti potong', 'Aktif'],
+            ['PPh-4(2)-SEWA', 'PPh final sewa', '10%', '2-2200 · Hutang PPh', 'Bukti potong', 'Perlu review'],
+            ['PPN-DIBEBASKAN', 'PPN dibebaskan', '0%', '—', 'Dokumen fasilitas', 'Aktif']
+          ],
+          note: 'Validasi perpajakan', noteText: 'Tarif, perlakuan, dokumen, dan format pelaporan pada contoh ini perlu divalidasi dengan kebijakan pajak terbaru dan penasihat pajak.',
+          checks: ['Tautkan kode pajak ke akun buku besar yang sesuai.', 'Validasi kelengkapan dokumen sebelum pelaporan.', 'Jangan menganggap ringkasan ini sebagai pengganti pelaporan resmi.']
+        },
+        period: {
+          title: 'Tutup & kunci periode', subtitle: 'Kelola status periode dan checklist kontrol penutupan bertingkat.',
+          action: 'Mulai checklist', icon: 'check', search: false,
+          metrics: [['PERIODE AKTIF', 'Des 2026', 'Status: terbuka', 'period'], ['CHECKLIST SELESAI', '8 / 12', '4 langkah tersisa', 'approval'], ['JURNAL BELUM APPROVE', '3', 'Perlu diselesaikan', 'accrual'], ['LOCK TERAKHIR', 'Nov 2026', 'Dikunci 02 Des 2026', 'audit']],
+          columns: ['LANGKAH PENUTUPAN', 'AREA', 'PENANGGUNG JAWAB', 'DIPERBARUI', 'STATUS'],
+          rows: [
+            ['Rekonsiliasi rekening bank', 'Kas & bank', 'Budi S.', 'Hari ini, 09:12', 'Selesai'],
+            ['Tinjau invoice AP jatuh tempo', 'Hutang usaha', 'Ayu P.', 'Hari ini, 08:45', 'Selesai'],
+            ['Konfirmasi saldo persediaan', 'Persediaan', 'Maya K.', 'Kemarin, 16:20', 'Dalam proses'],
+            ['Jalankan penyusutan aset', 'Aset tetap', 'Rian A.', 'Belum dimulai', 'Menunggu'],
+            ['Tinjau jurnal menunggu approval', 'Buku besar', 'Rian A.', 'Hari ini, 10:42', 'Dalam proses'],
+            ['Setujui dan kunci periode', 'Kontrol', 'Approver', 'Belum dimulai', 'Terkunci oleh prasyarat']
+          ],
+          note: 'Kontrol bertingkat', noteText: 'Kunci periode hanya setelah checklist dan persetujuan berwenang selesai. Pembukaan kembali periode membutuhkan otorisasi dan alasan.',
+          checks: ['Pemeriksaan awal: rekonsiliasi dan kelengkapan dokumen.', 'Tinjauan supervisor: jurnal, saldo, dan pengecualian.', 'Persetujuan akhir: lock dan dokumentasi keputusan.']
+        },
+        audit: {
+          title: 'Audit log', subtitle: 'Riwayat aktivitas dan perubahan untuk kebutuhan penelusuran.',
+          action: 'Ekspor log', icon: 'download', search: true,
+          metrics: [['AKTIVITAS HARI INI', '42', 'Di seluruh modul', 'audit'], ['PERUBAHAN KRITIS', '3', 'Perlu ditinjau', 'period'], ['PENGGUNA AKTIF', '8', '30 hari terakhir', 'dimensions'], ['RETENSI LOG', '7 tahun', 'Contoh kebijakan', 'approval']],
+          columns: ['WAKTU', 'PENGGUNA', 'AKTIVITAS', 'MODUL', 'REFERENSI', 'TINGKAT'],
+          rows: [
+            ['05 Des 2026 · 10:42:18', 'Maya K. · Maker', 'Mengajukan jurnal untuk review', 'Persetujuan', 'JV-2026-0842', 'Info'],
+            ['05 Des 2026 · 10:18:03', 'Rian A. · Admin', 'Mengubah dimensi wajib pada akun', 'Bagan akun', 'COA-6-1100', 'Kritis'],
+            ['05 Des 2026 · 09:51:40', 'Budi S. · Checker', 'Mencocokkan transaksi bank', 'Kas & bank', 'BNK-2026-991', 'Info'],
+            ['05 Des 2026 · 09:24:11', 'Ayu P. · Finance', 'Mencatat pembayaran sebagian', 'Hutang usaha', 'PAY-2026-186', 'Perubahan'],
+            ['04 Des 2026 · 17:36:52', 'Rian A. · Admin', 'Menyetujui jurnal pembalik akrual', 'Akrual', 'JV-2026-0831', 'Perubahan'],
+            ['04 Des 2026 · 16:08:05', 'Sistem', 'Menghasilkan draft jurnal berulang', 'Jurnal berulang', 'REC-2026-005', 'Info']
+          ],
+          note: 'Jejak audit', noteText: 'Contoh log menampilkan pengguna, tindakan, waktu, modul, dan referensi. Log operasional harus immutable dan dilindungi kontrol akses.',
+          checks: ['Catat nilai sebelum/sesudah untuk perubahan data penting.', 'Catat identitas pelaku dan waktu yang konsisten.', 'Batasi akses ekspor dan tetapkan kebijakan retensi.']
+        }
+      };
+      const overviewMetrics = [
+        ['SALDO DEBIT', 'Rp 8,42 M', 'Akumulasi pembukuan', 'coa'],
+        ['PENDAPATAN', 'Rp 2,16 M', 'Periode Desember 2026', 'cash'],
+        ['HUTANG TERBUKA', 'Rp 842 jt', '6 tagihan menunggu approval', 'ap'],
+        ['TINDAKAN DIPERLUKAN', '9', 'Persetujuan & kontrol periode', 'approval']
+      ];
+      const activities = [
+        ['approval', 'Jurnal JV-2026-0842 diajukan', 'Maya K. · 10:42 hari ini'],
+        ['cash', 'Rekonsiliasi Bank Mandiri diperbarui', 'Budi S. · 09:51 hari ini'],
+        ['ap', 'Tagihan PT Prima Energi dicatat', 'Ayu P. · 09:24 hari ini'],
+        ['accrual', 'Pembalik akrual dijadwalkan', 'Sistem · 08:15 hari ini']
+      ];
+      let activePage = 'overview';
+      let toastTimer;
+      const navRoot = document.getElementById('navigation');
+      const content = document.getElementById('content');
+      const overlayRoot = document.getElementById('overlay-root');
+      const toastRoot = document.getElementById('toast-root');
+      const esc = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+      const statusClass = (value) => {
+        const lower = String(value).toLowerCase();
+        if (lower.includes('terlambat') || lower.includes('terkunci')) return 'danger';
+        if (lower.includes('review') || lower.includes('menunggu') || lower.includes('menipis') || lower.includes('jatuh tempo') || lower.includes('proses')) return 'warning';
+        if (lower.includes('info') || lower.includes('rekonsiliasi') || lower.includes('selesai') || lower.includes('disetujui') || lower.includes('aktif') || lower.includes('tersedia')) return 'info';
+        return '';
+      };
+      function renderNav() {
+        const groups = [
+          ['utama', 'UTAMA'],
+          ['fondasi', 'FONDASI BUKU BESAR'],
+          ['jurnal', 'JURNAL & KONTROL'],
+          ['operasional', 'OPERASIONAL'],
+          ['kontrol', 'PAJAK & GOVERNANCE']
+        ];
+        navRoot.innerHTML = groups.map(([key, title]) => {
+          const links = modules.filter((item) => item.group === key).map((item) => `<a class="nav-link${activePage === item.id ? ' active' : ''}" href="#${item.id}" data-page="${item.id}"><span class="nav-icon">${icon(item.icon)}</span>${esc(item.name)}${item.badge ? `<span class="nav-badge">${esc(item.badge)}</span>` : ''}</a>`).join('');
+          return `<div class="nav-label">${title}</div>${links}`;
+        }).join('');
+      }
+      function metricsMarkup(metrics) {
+        const tones = ['tone-green', 'tone-blue', 'tone-amber', 'tone-purple'];
+        return `<div class="metric-grid">${metrics.map(([label, value, foot, iconName], index) => `<article class="metric-card"><div class="metric-head"><span>${esc(label)}</span><i class="${tones[index % tones.length]}">${icon(iconName)}</i></div><div class="metric-value">${esc(value)}</div><div class="metric-foot">${esc(foot)}</div></article>`).join('')}</div>`;
+      }
+      function overviewMarkup() {
+        const bars = [[38, 22], [52, 31], [44, 27], [67, 39], [59, 35], [78, 46]];
+        const monthLabels = ['Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+        return `<div class="heading"><div><p class="eyebrow">SABTU, 5 DESEMBER 2026</p><h1>Ringkasan keuangan</h1><p class="subtitle">Kontrol operasional dan posisi keuangan perusahaan dalam satu workspace.</p></div><button class="button button-primary" data-action="create-journal">${icon('plus')} Buat jurnal</button></div>
+          <div class="notice">${icon('alert')}<span><b>Pratinjau Tahap 1.</b> Data dan aksi dalam dashboard ini adalah simulasi UI; belum tersambung ke database atau siap untuk pencatatan resmi.</span></div>
+          ${metricsMarkup(overviewMetrics)}
+          <div class="overview-grid">
+            <section class="panel"><div class="panel-head"><div><h2 class="panel-title">Pendapatan & beban</h2><p class="panel-subtitle">Gambaran aktivitas enam bulan terakhir</p></div><span class="status info">6 bulan</span></div><div class="chart-legend"><span><i></i>Pendapatan</span><span><i class="expense-dot"></i>Beban</span></div><div class="chart" role="img" aria-label="Ilustrasi pendapatan dan beban dari Juli sampai Desember">${bars.map(([income, expense], i) => `<div class="chart-month"><div class="chart-bars"><i class="chart-bar" style="height:${income}%"></i><i class="chart-bar expense" style="height:${expense}%"></i></div><span class="chart-label">${monthLabels[i]}</span></div>`).join('')}</div><div class="table-foot"><span>Visualisasi contoh · Rupiah</span><button data-page="ap">Lihat laporan →</button></div></section>
+            <section class="panel"><div class="panel-head"><div><h2 class="panel-title">Perlu perhatian</h2><p class="panel-subtitle">Tindak lanjut yang disarankan</p></div></div><div class="quick-list">${[['approval', '3 jurnal menunggu persetujuan', 'Maker · checker · approver'], ['ap', '6 tagihan perlu ditinjau', 'Hutang usaha · AP'], ['cash', '18 transaksi belum cocok', 'Rekonsiliasi bank'], ['period', '4 langkah tutup periode', 'Periode Desember 2026']].map(([page, title, foot]) => `<a class="quick-row" href="#${page}" data-page="${page}"><span class="quick-icon">${icon(modules.find((m) => m.id === page).icon)}</span><span class="quick-copy"><b>${title}</b><small>${foot}</small></span><span class="quick-arrow">›</span></a>`).join('')}</div></section>
+          </div>
+          <div class="panel-head" style="padding-left:0;padding-right:0"><div><h2 class="panel-title">Modul keuangan</h2><p class="panel-subtitle">Pilih modul untuk melihat contoh tampilan dan alur kerja.</p></div></div>
+          <div class="module-grid">${modules.filter((m) => m.id !== 'overview').map((m) => `<button class="module-card" data-page="${m.id}"><span class="nav-icon">${icon(m.icon)}</span><b>${esc(m.name)}</b><small>${esc(m.desc)}</small></button>`).join('')}</div>
+          <section class="panel"><div class="panel-head"><div><h2 class="panel-title">Aktivitas terbaru</h2><p class="panel-subtitle">Contoh jejak aktivitas lintas modul</p></div><button class="button button-secondary" data-page="audit">Buka audit log ${icon('arrow')}</button></div><div class="quick-list">${activities.map(([iconName, title, foot]) => `<div class="quick-row"><span class="quick-icon">${icon(iconName)}</span><span class="quick-copy"><b>${title}</b><small>${foot}</small></span><span class="status info">Simulasi</span></div>`).join('')}</div></section>
+          <div class="footer">Neraca Finance Control Center <span>·</span> Tahap 1 <span class="footer-right">Prototype mandiri · tidak tersambung ke database</span></div>`;
+      }
+      function renderTablePage(page, query = '') {
+        const config = tableModules[page];
+        const lowerQuery = query.trim().toLowerCase();
+        const rows = config.rows.filter((row) => row.some((cell) => String(cell).toLowerCase().includes(lowerQuery)));
+        const columns = config.columns;
+        const action = `<button class="button button-primary" data-action="${page}-primary">${icon(config.icon)} ${esc(config.action)}</button>`;
+        const rowMarkup = rows.length ? rows.map((row) => {
+          const values = row.slice(0, columns.length);
+          return `<tr>${values.map((value, index) => {
+            if (page === 'coa' && index === 0) {
+              const level = Number(row[5] || 0);
+              return `<td><span class="tree-cell"><span class="tree-indent" style="width:${level * 14}px"></span>${level ? '<span class="tree-branch">└</span>' : ''}<span>${esc(value)}</span></span></td>`;
+            }
+            if (index === columns.length - 1) return `<td><span class="status ${statusClass(value)}">${esc(value)}</span></td>`;
+            if (page === 'audit' && index === 1) return `<td><span class="record-cell"><span class="record-avatar">${esc(String(value).split(' ').map((part) => part[0] || '').slice(0, 2).join(''))}</span>${esc(value)}</span></td>`;
+            if (page === 'approval' && index === 1) return `<td>${esc(value.split(' · ')[0])}<span class="cell-secondary">${esc(value.split(' · ')[1] || '')}</span></td>`;
+            return `<td>${esc(value)}</td>`;
+          }).join('')}</tr>`;
+        }).join('') : `<tr><td class="table-empty" colspan="${columns.length}">Tidak ada data yang cocok dengan pencarian.</td></tr>`;
+        const search = config.search ? `<label class="search">${icon('search')}<input type="search" placeholder="Cari data..." aria-label="Cari data" data-table-search="${page}"></label>` : '';
+        const lanes = config.lanes ? `<div class="lane-grid">${config.lanes.map(([title, items]) => `<section class="lane"><div class="lane-head">${title}<span>${items.length}</span></div>${items.map(([ref, detail, state]) => `<article class="lane-item"><b>${esc(ref)}</b><small>${esc(detail)}</small><span class="status ${statusClass(state)}">${esc(state)}</span></article>`).join('')}</section>`).join('')}</div>` : '';
+        return `<div class="heading"><div><p class="eyebrow">${esc(config.title.toUpperCase())} · TAHAP 1</p><h1>${esc(config.title)}</h1><p class="subtitle">${esc(config.subtitle)}</p></div>${action}</div>
+          <div class="notice">${icon('alert')}<span><b>Data simulasi.</b> Tampilan ini belum melakukan pencatatan, perhitungan pajak, approval, atau penguncian periode yang sesungguhnya.</span></div>
+          ${metricsMarkup(config.metrics)}
+          <div class="content-grid"><section class="panel"><div class="panel-head"><div><h2 class="panel-title">${esc(config.title)}</h2><p class="panel-subtitle">${rows.length} data contoh ditampilkan</p></div><div class="table-toolbar">${search}<button class="button button-secondary" data-action="${page}-export">${icon('download')} Ekspor</button></div></div>${lanes}<div class="table-wrap"><table><thead><tr>${columns.map((col) => `<th>${esc(col)}</th>`).join('')}</tr></thead><tbody>${rowMarkup}</tbody></table></div><div class="table-foot"><span>Menampilkan ${rows.length} dari ${config.rows.length} data contoh</span><button data-action="${page}-primary">${esc(config.action)} →</button></div></section>
+          <aside class="panel info-panel"><h2>${esc(config.note)}</h2><p>${esc(config.noteText)}</p><div class="info-list">${config.checks.map((check) => `<div class="info-item"><span class="info-check">${icon('check')}</span><span>${esc(check)}</span></div>`).join('')}</div></aside></div>
+          <div class="footer">Neraca Finance Control Center <span>·</span> Tahap 1 <span class="footer-right">Prototype mandiri · tidak tersambung ke database</span></div>`;
+      }
+      function render(page = activePage, query = '') {
+        activePage = modules.some((item) => item.id === page) ? page : 'overview';
+        const selected = modules.find((item) => item.id === activePage);
+        document.getElementById('breadcrumb').textContent = selected.name;
+        renderNav();
+        content.innerHTML = activePage === 'overview' ? overviewMarkup() : renderTablePage(activePage, query);
+        document.getElementById('sidebar').classList.remove('open');
+      }
+      const modalFields = {
+        'create-journal': ['Buat jurnal', 'Contoh formulir jurnal umum. Simpan dan posting belum terhubung.', ['Tanggal transaksi', 'Deskripsi jurnal', 'Referensi dokumen']],
+        'coa-primary': ['Tambah akun', 'Contoh pembuatan akun pada hierarki CoA.', ['Kode akun', 'Nama akun', 'Akun induk', 'Tipe akun']],
+        'dimensions-primary': ['Tambah aturan dimensi', 'Tentukan akun dan dimensi yang wajib dilengkapi.', ['Akun / rentang akun', 'Dimensi wajib', 'Berlaku mulai']],
+        'recurring-primary': ['Buat jadwal jurnal', 'Tinjau frekuensi dan tanggal posting sebelum mengaktifkan jadwal.', ['Nama jadwal', 'Frekuensi', 'Tanggal berikutnya']],
+        'accrual-primary': ['Buat akrual', 'Tentukan tanggal akrual dan tanggal pembalik yang direncanakan.', ['Deskripsi akrual', 'Tanggal akrual', 'Tanggal pembalik', 'Nilai']],
+        'approval-primary': ['Kebijakan persetujuan', 'Contoh pembagian tugas Maker, Checker, dan Approver.', ['Peran maker', 'Peran checker', 'Peran approver']],
+        'ap-primary': ['Catat tagihan pemasok', 'Contoh pencatatan invoice AP; tidak membuat posting.', ['Nama pemasok', 'Nomor invoice', 'Tanggal jatuh tempo', 'Nilai tagihan']],
+        'ar-primary': ['Buat invoice pelanggan', 'Contoh formulir invoice AR; tidak mengirim dokumen.', ['Nama pelanggan', 'Nomor invoice', 'Tanggal jatuh tempo', 'Nilai invoice']],
+        'cash-primary': ['Rekonsiliasi rekening', 'Pilih rekening dan periode statement untuk contoh alur rekonsiliasi.', ['Rekening bank', 'Tanggal statement', 'Saldo statement']],
+        'inventory-primary': ['Catat pergerakan stok', 'Contoh pencatatan mutasi barang untuk ditinjau.', ['SKU / barang', 'Jenis pergerakan', 'Kuantitas', 'Lokasi']],
+        'assets-primary': ['Daftarkan aset tetap', 'Isi informasi aset dan estimasi umur manfaat.', ['Nama aset', 'Tanggal perolehan', 'Nilai perolehan', 'Umur manfaat']],
+        'tax-primary': ['Tambah kode pajak', 'Pemetaan tarif dan akun perlu validasi kebijakan pajak.', ['Kode pajak', 'Jenis pajak', 'Tarif', 'Akun pemetaan']],
+        'period-primary': ['Checklist tutup periode', 'Selesaikan langkah penutupan sebelum pengajuan lock.', ['Periode', 'Langkah penutupan', 'Catatan']],
+        'audit-primary': ['Ekspor audit log', 'Pratinjau ekspor log aktivitas. Unduhan data belum tersedia.', ['Rentang tanggal', 'Modul', 'Format file']]
+      };
+      function showToast(message) {
+        clearTimeout(toastTimer);
+        toastRoot.innerHTML = `<div class="toast">${icon('check')}<span>${esc(message)}</span></div>`;
+        toastTimer = setTimeout(() => { toastRoot.innerHTML = ''; }, 3200);
+      }
+      function closeModal() { overlayRoot.innerHTML = ''; }
+      function openModal(action) {
+        const def = modalFields[action];
+        if (!def) {
+          showToast('Pengaturan ini akan tersedia pada tahapan berikutnya.');
+          return;
+        }
+        const [title, description, fields] = def;
+        overlayRoot.innerHTML = `<div class="modal-backdrop" data-close-overlay><form class="modal" id="actionForm"><div class="modal-head"><div><h2>${esc(title)}</h2><p>${esc(description)}</p></div><button type="button" class="modal-close" aria-label="Tutup" data-close-modal>×</button></div><div class="modal-body">${fields.map((field, index) => `<label class="field">${esc(field)}${/tanggal/i.test(field) ? `<input type="date" ${index === 0 ? 'required' : ''}>` : /nilai|tarif|kuantitas|umur/i.test(field) ? `<input type="number" min="0" step="any" placeholder="0">` : /catatan|deskripsi/i.test(field) ? `<textarea placeholder="Masukkan ${esc(field.toLowerCase())}"></textarea>` : `<input type="text" placeholder="Masukkan ${esc(field.toLowerCase())}" ${index === 0 ? 'required' : ''}>`}</label>`).join('')}<div class="modal-note">Mode demo: formulir ini tidak menyimpan atau mengirim data. Integrasi dan validasi produksi dilanjutkan pada tahap berikutnya.</div></div><div class="modal-foot"><button type="button" class="button button-secondary" data-close-modal>Batal</button><button type="submit" class="button button-primary">Pratinjau</button></div></form></div>`;
+        overlayRoot.querySelector('input')?.focus();
+      }
+      document.addEventListener('click', (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (!target) return;
+        const pageLink = target.closest('[data-page]');
+        if (pageLink) {
+          event.preventDefault();
+          const page = pageLink.getAttribute('data-page');
+          if (page) { render(page); window.history.replaceState(null, '', `#${page}`); }
+          return;
+        }
+        const actionLink = target.closest('[data-action]');
+        if (actionLink) { event.preventDefault(); openModal(actionLink.getAttribute('data-action')); return; }
+        if (target.closest('[data-close-modal]') || target.hasAttribute('data-close-overlay')) closeModal();
+      });
+      document.addEventListener('input', (event) => {
+        const target = event.target;
+        if (target instanceof HTMLInputElement && target.dataset.tableSearch === activePage) {
+          const query = target.value;
+          const caret = target.selectionStart;
+          render(activePage, query);
+          const replacement = content.querySelector(`[data-table-search="${activePage}"]`);
+          replacement?.focus();
+          if (replacement && caret !== null) replacement.setSelectionRange(caret, caret);
+        }
+      });
+      document.addEventListener('submit', (event) => {
+        if (event.target instanceof HTMLFormElement && event.target.id === 'actionForm') {
+          event.preventDefault();
+          const invalidField = event.target.querySelector('input[required]');
+          if (invalidField && !invalidField.value.trim()) { invalidField.focus(); return; }
+          closeModal();
+          showToast('Pratinjau selesai. Data tidak disimpan dalam mode demo.');
+        }
+      });
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') { closeModal(); document.getElementById('sidebar').classList.remove('open'); }
+      });
+      document.getElementById('menuToggle').addEventListener('click', () => document.getElementById('sidebar').classList.toggle('open'));
+      window.addEventListener('hashchange', () => {
+        const page = window.location.hash.slice(1);
+        if (page && page !== activePage) render(page);
+      });
+      render(window.location.hash.slice(1) || 'overview');
+    })();
+  </script>
+</body>
+</html>

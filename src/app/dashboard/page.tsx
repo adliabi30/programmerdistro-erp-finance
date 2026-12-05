@@ -6,23 +6,38 @@ import { Activity, ArrowDownLeft, ArrowUpRight, BookOpen, ChevronDown, CircleHel
 import { Account, isConfigured, Journal, money, supabase } from '@/lib/supabase';
 
 type LineDraft = { account_id: string; description: string; debit: string; credit: string };
-type ReportLine = {
-  debit: number | string | null;
-  credit: number | string | null;
-  accounts: { category: string; name: string }[] | { category: string; name: string } | null;
-  journal_entries: { entry_date: string; status: string }[] | { entry_date: string; status: string } | null;
+type SummaryValue = number | string;
+type DashboardSummaryRow = {
+  month_key: string;
+  total_debit: SummaryValue;
+  total_credit: SummaryValue;
+  revenue: SummaryValue;
+  cogs: SummaryValue;
+  operating_expense: SummaryValue;
+  month_revenue: SummaryValue;
+  month_expense: SummaryValue;
 };
+type ReportMonth = { key: string; label: string; revenue: number; expense: number };
 const blankLine = (): LineDraft => ({ account_id: '', description: '', debit: '', credit: '' });
 const isoToday = () => new Date().toISOString().slice(0, 10);
+const isSummaryRow = (value: unknown): value is DashboardSummaryRow => {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Record<string, unknown>;
+  const numericFields = ['total_debit', 'total_credit', 'revenue', 'cogs', 'operating_expense', 'month_revenue', 'month_expense'];
+  return typeof row.month_key === 'string'
+    && /^\d{4}-\d{2}$/.test(row.month_key)
+    && numericFields.every(field => (typeof row[field] === 'number' && Number.isFinite(row[field])) || (typeof row[field] === 'string' && Number.isFinite(Number(row[field]))));
+};
 
 export default function DashboardPage() {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [journals, setJournals] = useState<Journal[]>([]);
-  const [reportLines, setReportLines] = useState<ReportLine[]>([]);
-  const [balances, setBalances] = useState({ debit: 0, credit: 0, revenue: 0, expense: 0 });
+  const [reportMonths, setReportMonths] = useState<ReportMonth[]>([]);
+  const [balances, setBalances] = useState({ debit: 0, credit: 0, revenue: 0, cogs: 0, expense: 0 });
   const [loading, setLoading] = useState(true);
+  const [dataReady, setDataReady] = useState(false);
   const [setupMessage, setSetupMessage] = useState('');
   const [showJournal, setShowJournal] = useState(false);
   const [memo, setMemo] = useState('');
@@ -33,62 +48,60 @@ export default function DashboardPage() {
   const [query, setQuery] = useState('');
 
   const load = useCallback(async () => {
-    if (!supabase) { setSetupMessage('Database belum terhubung. Isi environment variables Supabase dan jalankan SQL setup.'); setLoading(false); return; }
-    const { data: auth } = await supabase.auth.getUser();
+    setLoading(true);
+    setDataReady(false);
+    setSetupMessage('');
+    if (!supabase) { setSetupMessage('Database belum terhubung. Isi environment variables Supabase dan jalankan seluruh migrasi SQL.'); setLoading(false); return; }
+    const { data: auth, error: authError } = await supabase.auth.getUser();
+    if (authError) { setSetupMessage(`Gagal memverifikasi sesi Supabase: ${authError.message}`); setLoading(false); return; }
     if (!auth.user) { router.replace('/login'); return; }
     setEmail(auth.user.email || '');
-    const { data: accountData, error: accountError } = await supabase.from('accounts').select('id,code,name,category,normal_side').eq('is_active', true).order('code');
-    const { data: journalData, error: journalError } = await supabase.from('journal_entries').select('id,journal_no,memo,entry_date,status,created_at').order('entry_date', { ascending: false }).limit(8);
-    const { data: lineData, error: lineError } = await supabase.from('journal_lines').select('debit,credit,accounts(category,name),journal_entries!inner(entry_date,status)');
-    if (accountError || journalError) setSetupMessage('Belum ada organisasi atau akses database. Pastikan migrasi Supabase sudah dijalankan.');
-    else if (lineError) setSetupMessage('Gagal memuat data laporan. Muat ulang halaman untuk mencoba kembali.');
-    setAccounts(accountData || []); setJournals(journalData || []);
-    let debit = 0, credit = 0, revenue = 0, expense = 0;
-    const loadedReportLines = (lineData || []) as ReportLine[];
-    setReportLines(loadedReportLines);
-    for (const line of loadedReportLines) {
-      const account = Array.isArray(line.accounts) ? line.accounts[0] : line.accounts;
-      const d = Number(line.debit || 0), c = Number(line.credit || 0), category = account?.category;
-      debit += d; credit += c;
-      if (category === 'revenue') revenue += c - d;
-      if (category === 'expense' || category === 'cogs') expense += d - c;
+    const [accountResult, journalResult, summaryResult] = await Promise.all([
+      supabase.from('accounts').select('id,code,name,category,normal_side').eq('is_active', true).order('code'),
+      supabase.from('journal_entries').select('id,journal_no,memo,entry_date,status,created_at').order('entry_date', { ascending: false }).limit(8),
+      supabase.rpc('get_dashboard_summary'),
+    ]);
+    const queryErrors = [
+      accountResult.error ? `Bagan akun: ${accountResult.error.message}` : '',
+      journalResult.error ? `Jurnal: ${journalResult.error.message}` : '',
+      summaryResult.error ? `Ringkasan: ${summaryResult.error.message}` : '',
+    ].filter(Boolean);
+    if (queryErrors.length) {
+      setSetupMessage(`Data belum berhasil dimuat dari Supabase. ${queryErrors.join(' ')}`);
+      setLoading(false);
+      return;
     }
-    setBalances({ debit, credit, revenue, expense }); setLoading(false);
+    const rawSummary: unknown = summaryResult.data;
+    const summaryRows = Array.isArray(rawSummary) ? rawSummary.filter(isSummaryRow) : [];
+    if (!Array.isArray(rawSummary) || summaryRows.length !== 6 || summaryRows.length !== rawSummary.length) {
+      setSetupMessage('Format ringkasan Supabase tidak sesuai. Pastikan migrasi dashboard_summary sudah diterapkan.');
+      setLoading(false);
+      return;
+    }
+    const summary = summaryRows[0];
+    setAccounts(accountResult.data || []);
+    setJournals(journalResult.data || []);
+    setBalances({
+      debit: Number(summary.total_debit),
+      credit: Number(summary.total_credit),
+      revenue: Number(summary.revenue),
+      cogs: Number(summary.cogs),
+      expense: Number(summary.cogs) + Number(summary.operating_expense),
+    });
+    setReportMonths(summaryRows.map(row => ({
+      key: row.month_key,
+      label: new Date(Number(row.month_key.slice(0, 4)), Number(row.month_key.slice(5, 7)) - 1, 1).toLocaleDateString('id-ID', { month: 'short' }),
+      revenue: Number(row.month_revenue),
+      expense: Number(row.month_expense),
+    })));
+    setDataReady(true);
+    setLoading(false);
   }, [router]);
 
   useEffect(() => { void load(); }, [load]);
   const totals = useMemo(() => lines.reduce((a, l) => ({ debit: a.debit + Number(l.debit || 0), credit: a.credit + Number(l.credit || 0) }), { debit: 0, credit: 0 }), [lines]);
   const filtered = journals.filter(j => `${j.journal_no} ${j.memo}`.toLowerCase().includes(query.toLowerCase()));
-  const report = useMemo(() => {
-    const now = new Date();
-    const months = Array.from({ length: 6 }, (_, index) => {
-      const month = new Date(now.getFullYear(), now.getMonth() - 5 + index, 1);
-      return {
-        key: `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`,
-        label: month.toLocaleDateString('id-ID', { month: 'short' }),
-        revenue: 0,
-        expense: 0,
-      };
-    });
-    const monthByKey = new Map(months.map(month => [month.key, month]));
-    let cogs = 0, operatingExpense = 0;
-    for (const line of reportLines) {
-      const entry = Array.isArray(line.journal_entries) ? line.journal_entries[0] : line.journal_entries;
-      const account = Array.isArray(line.accounts) ? line.accounts[0] : line.accounts;
-      if (entry?.status !== 'posted' || !entry.entry_date) continue;
-      const debit = Number(line.debit || 0), credit = Number(line.credit || 0);
-      const category = account?.category;
-      const month = monthByKey.get(entry.entry_date.slice(0, 7));
-      if (category === 'revenue' && month) month.revenue += credit - debit;
-      if (category === 'cogs' || category === 'expense') {
-        const amount = Math.max(0, debit - credit);
-        if (category === 'cogs') cogs += amount;
-        if (category === 'expense') operatingExpense += amount;
-        if (month) month.expense += amount;
-      }
-    }
-    return { months, cogs, operatingExpense };
-  }, [reportLines]);
+  const report = useMemo(() => ({ months: reportMonths, cogs: balances.cogs, operatingExpense: balances.expense - balances.cogs }), [reportMonths, balances]);
   const reportMax = Math.max(1, ...report.months.flatMap(month => [month.revenue, month.expense]));
   const totalReportedExpenses = report.cogs + report.operatingExpense;
   const cogsShare = totalReportedExpenses ? (report.cogs / totalReportedExpenses) * 100 : 0;
@@ -107,19 +120,19 @@ export default function DashboardPage() {
   }
 
   return <div className="app-shell"><aside className="sidebar"><a className="logo" href="/dashboard"><span className="brand-mark"><BookOpen size={18}/></span><span>Neraca<small>FINANCE WORKSPACE</small></span></a><div className="workspace-select"><span className="workspace-avatar">{(email[0] || 'P').toUpperCase()}</span><span><b>Workspace Finance</b><small>Perusahaan aktif</small></span><ChevronDown size={15}/></div><div className="nav-label">WORKSPACE</div><nav><a className="nav-link selected"><LayoutDashboard size={17}/>Ringkasan</a><a className="nav-link" href="#journals"><BookOpen size={17}/>Jurnal<span className="nav-count">{journals.length}</span></a><a className="nav-link" href="#accounts"><Wallet size={17}/>Bagan akun</a><a className="nav-link" href="#reports"><Activity size={17}/>Laporan</a></nav><div className="sidebar-bottom"><a className="nav-link"><Settings2 size={17}/>Pengaturan</a><a className="nav-link"><CircleHelp size={17}/>Pusat bantuan</a><div className="user-card"><div className="user-avatar">{(email[0] || 'U').toUpperCase()}</div><span><b>{email || 'Pengguna'}</b><small>Administrator</small></span><button title="Keluar" onClick={logout}><LogOut size={16}/></button></div></div></aside>
-    <main className="main-area"><header className="topbar"><button className="icon-btn mobile-menu"><Menu size={19}/></button><div className="breadcrumb">Workspace <span>/</span> <b>Ringkasan</b></div><div className="top-actions"><div className="period-chip"><span className="status-dot"/>Periode berjalan <ChevronDown size={14}/></div><button className="avatar-small" title={email}>{(email[0] || 'U').toUpperCase()}</button></div></header>
-      <div className="content"><div className="page-heading"><div><p className="eyebrow">SABTU, {new Date().toLocaleDateString('id-ID',{day:'2-digit',month:'long',year:'numeric'}).toUpperCase()}</p><h1>Ringkasan keuangan</h1><p className="muted">Pantau posisi keuangan dan aktivitas terbaru perusahaan.</p></div><button className="primary-btn compact" onClick={()=>{setFormMessage('');setShowJournal(true)}}><Plus size={17}/>Buat jurnal</button></div>
-      {setupMessage && <div className="setup-banner"><ShieldCheck size={19}/><span><b>Langkah setup diperlukan</b><small>{setupMessage}</small></span><a href="https://supabase.com/dashboard" target="_blank">Buka Supabase ↗</a></div>}
-      <div className="metric-grid"><Metric icon={<Wallet size={18}/>} label="Total debit tercatat" value={money(balances.debit)} foot="Akumulasi jurnal terposting" tone="blue"/><Metric icon={<ArrowDownLeft size={18}/>} label="Pendapatan" value={money(balances.revenue)} foot="Berdasarkan akun pendapatan" tone="green"/><Metric icon={<ArrowUpRight size={18}/>} label="Beban operasional" value={money(balances.expense)} foot="Termasuk HPP dan beban" tone="orange"/><Metric icon={<Activity size={18}/>} label="Jurnal seimbang" value={money(balances.debit - balances.credit)} foot="Selisih debit − kredit" tone="violet"/></div>
+    <main className="main-area"><header className="topbar"><button className="icon-btn mobile-menu"><Menu size={19}/></button><div className="breadcrumb">Workspace <span>/</span> <b>Ringkasan</b></div><div className="top-actions"><div className="period-chip"><span className={`status-dot${dataReady?'':' idle'}`}/>{loading?'Menghubungkan…':dataReady?'Data Supabase':'Data belum tersedia'}</div><button className="avatar-small" title={email}>{(email[0] || 'U').toUpperCase()}</button></div></header>
+      <div className="content"><div className="page-heading"><div><p className="eyebrow">{new Date().toLocaleDateString('id-ID',{weekday:'long',day:'2-digit',month:'long',year:'numeric'}).toUpperCase()}</p><h1>Ringkasan keuangan</h1><p className="muted">Pantau posisi keuangan dan aktivitas terbaru perusahaan.</p></div><button className="primary-btn compact" onClick={()=>{setFormMessage('');setShowJournal(true)}}><Plus size={17}/>Buat jurnal</button></div>
+      {setupMessage && <div className="setup-banner"><ShieldCheck size={19}/><span><b>{isConfigured ? 'Data Supabase belum tersedia' : 'Langkah setup diperlukan'}</b><small>{setupMessage}</small></span><button className="text-btn" onClick={()=>void load()} disabled={loading}>{loading?'Memuat…':'Coba lagi'}</button></div>}
+      <div className="metric-grid"><Metric icon={<Wallet size={18}/>} label="Total debit tercatat" value={dataReady?money(balances.debit):'—'} foot={dataReady?'Akumulasi jurnal terposting':'Menunggu koneksi Supabase'} tone="blue"/><Metric icon={<ArrowDownLeft size={18}/>} label="Pendapatan" value={dataReady?money(balances.revenue):'—'} foot="Akumulasi jurnal terposting" tone="green"/><Metric icon={<ArrowUpRight size={18}/>} label="Beban operasional" value={dataReady?money(balances.expense):'—'} foot="Akumulasi HPP dan beban" tone="orange"/><Metric icon={<Activity size={18}/>} label="Jurnal seimbang" value={dataReady?money(balances.debit-balances.credit):'—'} foot="Selisih debit − kredit" tone="violet"/></div>
       <section className="reports-section" id="reports"><div className="reports-heading"><div><p className="eyebrow">ANALISIS KEUANGAN</p><h2>Laporan keuangan</h2><p className="muted">Ringkasan pendapatan dan beban dari jurnal terposting.</p></div><span className="report-period">6 bulan terakhir</span></div><div className="report-grid"><section className="panel report-panel"><div className="panel-head"><div><h2>Pendapatan &amp; beban</h2><p>Perbandingan per bulan</p></div></div><div className="chart-legend"><span><i className="legend-revenue"/>Pendapatan</span><span><i className="legend-expense"/>Beban</span></div><div className="bar-chart" role="img" aria-label="Grafik perbandingan pendapatan dan beban enam bulan terakhir">{report.months.map(month=><div className="bar-month" key={month.key}><div className="bar-pair"><div className="bar-column"><span className="bar-tooltip">{money(month.revenue)}</span><i className="bar revenue-bar" style={{height:`${month.revenue > 0 ? Math.max(month.revenue / reportMax * 100, 3) : 0}%`}}/></div><div className="bar-column"><span className="bar-tooltip">{money(month.expense)}</span><i className="bar expense-bar" style={{height:`${month.expense > 0 ? Math.max(month.expense / reportMax * 100, 3) : 0}%`}}/></div></div><span className="bar-month-label">{month.label}</span></div>)}</div></section><section className="panel report-panel"><div className="panel-head"><div><h2>Komposisi beban</h2><p>Seluruh periode tercatat</p></div></div>{totalReportedExpenses ? <div className="expense-chart"><div className="expense-donut" role="img" aria-label={`HPP ${Math.round(cogsShare)} persen, beban operasional ${Math.round(100-cogsShare)} persen`} style={{background:`conic-gradient(#e9a45b 0 ${cogsShare}%, #7f69b5 ${cogsShare}% 100%)`}}><span>{money(totalReportedExpenses)}</span></div><div className="expense-legend"><div><i className="legend-cogs"/><span>Harga pokok penjualan<small>{money(report.cogs)}</small></span></div><div><i className="legend-operating"/><span>Beban operasional<small>{money(report.operatingExpense)}</small></span></div></div></div> : <div className="report-empty">Belum ada data beban untuk ditampilkan.</div>}</section></div></section>
-      <section className="panel journal-panel" id="journals"><div className="panel-head"><div><h2>Aktivitas jurnal</h2><p>Catatan jurnal terbaru di buku besar.</p></div><div className="panel-actions"><label className="searchbox"><Search size={15}/><input placeholder="Cari jurnal..." value={query} onChange={e=>setQuery(e.target.value)}/></label><button className="secondary-btn" onClick={()=>downloadCsv(filtered)}><FileDown size={15}/>Ekspor</button></div></div><div className="table-wrap"><table><thead><tr><th>NOMOR JURNAL</th><th>TANGGAL</th><th>DESKRIPSI</th><th>STATUS</th><th></th></tr></thead><tbody>{loading ? <tr><td colSpan={5} className="empty">Memuat data…</td></tr> : filtered.length ? filtered.map(j=><tr key={j.id}><td className="journal-id">{j.journal_no}</td><td>{new Date(j.entry_date+'T00:00:00').toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'})}</td><td>{j.memo || 'Jurnal umum'}</td><td><span className="badge"><i/>Terposting</span></td><td><button className="row-menu">•••</button></td></tr>) : <tr><td colSpan={5} className="empty"><div className="empty-icon"><BookOpen size={21}/></div><b>Belum ada jurnal</b><span>Jurnal yang kamu buat akan muncul di sini.</span></td></tr>}</tbody></table></div><div className="table-foot">Menampilkan {filtered.length} jurnal terbaru <span>Saldo debit {money(balances.debit)} <b>·</b> kredit {money(balances.credit)}</span></div></section>
-      <div className="lower-grid"><section className="panel accounts-panel" id="accounts"><div className="panel-head"><div><h2>Bagan akun</h2><p>Akun aktif untuk pencatatan transaksi.</p></div><button className="text-btn">Lihat semua <ArrowRightIcon/></button></div>{accounts.length ? <div className="account-list">{accounts.slice(0,5).map(a=><div className="account-row" key={a.id}><span className="account-code">{a.code}</span><span className="account-name">{a.name}<small>{labelCategory(a.category)}</small></span><span className="account-side">{a.normal_side === 'debit' ? 'Debit' : 'Kredit'}</span></div>)}</div> : <div className="small-empty">Bagan akun akan tampil setelah database siap.</div>}</section><section className="panel health-panel"><div className="panel-head"><div><h2>Kontrol pembukuan</h2><p>Pemeriksaan dasar integritas jurnal.</p></div><span className="health-icon"><ShieldCheck size={18}/></span></div><div className="health-row"><span><i className="green-dot"/>Keseimbangan jurnal</span><b>{Math.round((balances.debit-balances.credit)*100)===0?'Seimbang':'Perlu diperiksa'}</b></div><div className="health-row"><span><i className="green-dot"/>Akun aktif</span><b>{accounts.length} akun</b></div><div className="health-row"><span><i className="green-dot"/>Status periode</span><b>Terbuka</b></div><p className="health-note">Jurnal yang sudah terposting tidak dapat diedit. Koreksi dilakukan melalui jurnal pembalik.</p></section></div>
+      <section className="panel journal-panel" id="journals"><div className="panel-head"><div><h2>Aktivitas jurnal</h2><p>Catatan jurnal terbaru di buku besar.</p></div><div className="panel-actions"><label className="searchbox"><Search size={15}/><input placeholder="Cari jurnal..." value={query} onChange={e=>setQuery(e.target.value)}/></label><button className="secondary-btn" onClick={()=>downloadCsv(filtered)}><FileDown size={15}/>Ekspor</button></div></div><div className="table-wrap"><table><thead><tr><th>NOMOR JURNAL</th><th>TANGGAL</th><th>DESKRIPSI</th><th>STATUS</th><th></th></tr></thead><tbody>{loading ? <tr><td colSpan={5} className="empty">Memuat data…</td></tr> : filtered.length ? filtered.map(j=><tr key={j.id}><td className="journal-id">{j.journal_no}</td><td>{new Date(j.entry_date+'T00:00:00').toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'})}</td><td>{j.memo || 'Jurnal umum'}</td><td><span className={`badge${j.status==='reversed'?' reversed':''}`}><i/>{j.status==='reversed'?'Dibalik':'Terposting'}</span></td><td><button className="row-menu">•••</button></td></tr>) : <tr><td colSpan={5} className="empty"><div className="empty-icon"><BookOpen size={21}/></div><b>Belum ada jurnal</b><span>Jurnal yang kamu buat akan muncul di sini.</span></td></tr>}</tbody></table></div><div className="table-foot">Menampilkan {filtered.length} jurnal terbaru <span>{dataReady?<>Saldo debit {money(balances.debit)} <b>·</b> kredit {money(balances.credit)}</>:'Saldo belum tersedia'}</span></div></section>
+      <div className="lower-grid"><section className="panel accounts-panel" id="accounts"><div className="panel-head"><div><h2>Bagan akun</h2><p>Akun aktif untuk pencatatan transaksi Supabase.</p></div><button className="text-btn">Lihat semua <ArrowRightIcon/></button></div>{accounts.length ? <div className="account-list">{accounts.slice(0,5).map(a=><div className="account-row" key={a.id}><span className="account-code">{a.code}</span><span className="account-name">{a.name}<small>{labelCategory(a.category)}</small></span><span className="account-side">{a.normal_side === 'debit' ? 'Debit' : 'Kredit'}</span></div>)}</div> : <div className="small-empty">{dataReady?'Belum ada akun aktif di database.':'Data akun belum dimuat.'}</div>}</section><section className="panel health-panel"><div className="panel-head"><div><h2>Kontrol pembukuan</h2><p>Pemeriksaan dasar integritas jurnal.</p></div><span className="health-icon"><ShieldCheck size={18}/></span></div><div className="health-row"><span><i className="green-dot"/>Keseimbangan jurnal</span><b>{dataReady?(Math.round((balances.debit-balances.credit)*100)===0?'Seimbang':'Perlu diperiksa'):'Belum dimuat'}</b></div><div className="health-row"><span><i className="green-dot"/>Akun aktif</span><b>{dataReady?`${accounts.length} akun`:'Belum dimuat'}</b></div><div className="health-row"><span><i className="green-dot"/>Status periode</span><b>Belum tersedia</b></div><p className="health-note">Jurnal yang sudah terposting tidak dapat diedit. Koreksi dilakukan melalui jurnal pembalik.</p></section></div>
       <footer className="footer">Neraca Finance Workspace <span>•</span> MVP 0.1 <span className="footer-right">Data diperbarui saat halaman dibuka</span></footer></div></main>
       {showJournal && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowJournal(false)}}><form className="journal-modal" onSubmit={createJournal}><div className="modal-head"><div><p className="eyebrow">BUKU BESAR</p><h2>Jurnal umum baru</h2></div><button type="button" className="icon-btn" onClick={()=>setShowJournal(false)}><X size={20}/></button></div><div className="modal-fields"><label>Tanggal transaksi<input type="date" value={date} onChange={e=>setDate(e.target.value)} required/></label><label>Deskripsi jurnal<input value={memo} onChange={e=>setMemo(e.target.value)} placeholder="Contoh: Pembayaran sewa kantor" required maxLength={200}/></label></div><div className="lines-heading"><b>Rincian jurnal</b><span>Debit harus sama dengan kredit</span></div><div className="line-table"><div className="line-labels"><span>AKUN</span><span>KETERANGAN</span><span>DEBIT</span><span>KREDIT</span><span></span></div>{lines.map((line,i)=><div className="line-inputs" key={i}><select value={line.account_id} onChange={e=>changeLine(setLines,i,'account_id',e.target.value)} required><option value="">Pilih akun</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}</select><input placeholder="Keterangan" value={line.description} onChange={e=>changeLine(setLines,i,'description',e.target.value)}/><input type="number" min="0" step="0.01" placeholder="0" value={line.debit} onChange={e=>changeLine(setLines,i,'debit',e.target.value)}/><input type="number" min="0" step="0.01" placeholder="0" value={line.credit} onChange={e=>changeLine(setLines,i,'credit',e.target.value)}/><button type="button" className="remove-line" disabled={lines.length<=2} onClick={()=>setLines(lines.filter((_,idx)=>idx!==i))}><X size={15}/></button></div>)}</div><button type="button" className="add-line" onClick={()=>setLines([...lines,blankLine()])}><Plus size={15}/>Tambah baris</button><div className="totals-row"><span>Total</span><b>{money(totals.debit)}</b><b>{money(totals.credit)}</b></div>{formMessage && <div className="notice form-notice">{formMessage}</div>}<div className="modal-foot"><span className={Math.round((totals.debit-totals.credit)*100)===0&&totals.debit>0?'balanced':'unbalanced'}><span/>{Math.round((totals.debit-totals.credit)*100)===0&&totals.debit>0?'Seimbang':'Belum seimbang'}</span><button type="button" className="secondary-btn" onClick={()=>setShowJournal(false)}>Batal</button><button className="primary-btn compact" disabled={saving||!accounts.length}>{saving?'Menyimpan…':'Posting jurnal'}</button></div></form></div>}
     </div>;
 }
 
-function Metric({icon,label,value,foot,tone}:{icon:React.ReactNode;label:string;value:string;foot:string;tone:string}){return <div className="metric-card"><div className="metric-top"><span className={`metric-icon ${tone}`}>{icon}</span><span className="metric-period">PERIODE INI</span></div><div className="metric-label">{label}</div><div className="metric-value">{value}</div><div className="metric-foot">{foot}</div></div>}
+function Metric({icon,label,value,foot,tone}:{icon:React.ReactNode;label:string;value:string;foot:string;tone:string}){return <div className="metric-card"><div className="metric-top"><span className={`metric-icon ${tone}`}>{icon}</span><span className="metric-period">DATA SUPABASE</span></div><div className="metric-label">{label}</div><div className="metric-value">{value}</div><div className="metric-foot">{foot}</div></div>}
 function ArrowRightIcon(){return <span aria-hidden>↗</span>}
 function labelCategory(c:string){return ({asset:'Aset',liability:'Liabilitas',equity:'Ekuitas',revenue:'Pendapatan',expense:'Beban',cogs:'Harga Pokok Penjualan'} as Record<string,string>)[c]||c}
 function changeLine(setter:React.Dispatch<React.SetStateAction<LineDraft[]>>,i:number,key:keyof LineDraft,value:string){setter(old=>old.map((l,idx)=>idx===i?{...l,[key]:value,...(key==='debit'&&Number(value)>0?{credit:''}:{}),...(key==='credit'&&Number(value)>0?{debit:''}:{})}:l))}
