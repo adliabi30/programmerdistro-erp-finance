@@ -5,8 +5,13 @@ import { useRouter } from 'next/navigation';
 import { Activity, ArrowDownLeft, ArrowUpRight, BookOpen, CalendarClock, ChevronDown, CircleDollarSign, CircleHelp, FileDown, Landmark, LayoutDashboard, LogOut, Menu, Package, Percent, Plus, Repeat, RotateCcw, ScrollText, Search, Settings2, ShieldCheck, Tags, Wallet, Workflow, X } from 'lucide-react';
 import { Account, isConfigured, Journal, money, supabase } from '@/lib/supabase';
 import ModuleWorkspace, { type ModuleId } from './module-workspace';
+import FinanceWorkflows, { type WorkflowModule } from './finance-workflows';
 
-type LineDraft = { account_id: string; description: string; debit: string; credit: string };
+type LineDraft = { account_id: string; description: string; debit: string; credit: string; dimensions: Record<string, string> };
+type FinanceMember = { user_id: string; email: string; role: string };
+type RequiredDimensionRule = { account_id: string; dimension_id: string; is_required: boolean };
+type JournalDimension = { id: string; name: string };
+type JournalDimensionValue = { id: string; dimension_id: string; code: string; name: string };
 type SummaryValue = number | string;
 type DashboardSummaryRow = {
   month_key: string;
@@ -19,7 +24,7 @@ type DashboardSummaryRow = {
   month_expense: SummaryValue;
 };
 type ReportMonth = { key: string; label: string; revenue: number; expense: number };
-const blankLine = (): LineDraft => ({ account_id: '', description: '', debit: '', credit: '' });
+const blankLine = (): LineDraft => ({ account_id: '', description: '', debit: '', credit: '', dimensions: {} });
 const isoToday = () => new Date().toISOString().slice(0, 10);
 const isSummaryRow = (value: unknown): value is DashboardSummaryRow => {
   if (!value || typeof value !== 'object') return false;
@@ -46,6 +51,13 @@ export default function DashboardPage() {
   const [lines, setLines] = useState<LineDraft[]>([blankLine(), blankLine()]);
   const [saving, setSaving] = useState(false);
   const [formMessage, setFormMessage] = useState('');
+  const [financeMembers, setFinanceMembers] = useState<FinanceMember[]>([]);
+  const [requiredDimensionRules, setRequiredDimensionRules] = useState<RequiredDimensionRule[]>([]);
+  const [journalDimensions, setJournalDimensions] = useState<JournalDimension[]>([]);
+  const [journalDimensionValues, setJournalDimensionValues] = useState<JournalDimensionValue[]>([]);
+  const [makerUserId, setMakerUserId] = useState('');
+  const [checkerId, setCheckerId] = useState('');
+  const [approverId, setApproverId] = useState('');
   const [query, setQuery] = useState('');
   const [activeModule, setActiveModule] = useState<'overview' | ModuleId>('overview');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -64,7 +76,7 @@ export default function DashboardPage() {
     if (!auth.user) { router.replace('/login'); return; }
     setEmail(auth.user.email || '');
     const [accountResult, journalResult, summaryResult] = await Promise.all([
-      supabase.from('accounts').select('id,code,name,category,normal_side').eq('is_active', true).order('code'),
+      supabase.from('accounts').select('id,code,name,category,normal_side').eq('is_active', true).eq('is_posting', true).order('code'),
       supabase.from('journal_entries').select('id,journal_no,memo,entry_date,status,created_at').order('entry_date', { ascending: false }).limit(8),
       supabase.rpc('get_dashboard_summary'),
     ]);
@@ -137,16 +149,55 @@ export default function DashboardPage() {
   ];
 
   async function logout() { await supabase?.auth.signOut(); router.replace('/login'); }
+  async function openJournalForm() {
+    setFormMessage('');
+    setShowJournal(true);
+    if (!supabase) { setFormMessage('Supabase belum dikonfigurasi.'); return; }
+    const [userResult, membersResult, rulesResult, dimensionsResult, valuesResult] = await Promise.all([
+      supabase.auth.getUser(),
+      supabase.rpc('get_finance_approval_members'),
+      supabase.from('account_dimension_rules').select('account_id,dimension_id,is_required').eq('is_required', true),
+      supabase.from('dimensions').select('id,name').eq('is_active', true),
+      supabase.from('dimension_values').select('id,dimension_id,code,name').eq('is_active', true),
+    ]);
+    const errors = [userResult.error?.message, membersResult.error?.message, rulesResult.error?.message, dimensionsResult.error?.message, valuesResult.error?.message].filter(Boolean);
+    if (errors.length || !userResult.data.user) {
+      setFormMessage(`Referensi maker-checker/dimensi tidak tersedia: ${errors.join(' · ') || 'Sesi pengguna tidak ditemukan.'}`);
+      return;
+    }
+    setMakerUserId(userResult.data.user.id);
+    setFinanceMembers((membersResult.data || []) as FinanceMember[]);
+    setRequiredDimensionRules((rulesResult.data || []) as RequiredDimensionRule[]);
+    setJournalDimensions((dimensionsResult.data || []) as JournalDimension[]);
+    setJournalDimensionValues((valuesResult.data || []) as JournalDimensionValue[]);
+  }
   async function createJournal(e: React.FormEvent) {
     e.preventDefault(); setFormMessage('');
     if (!supabase) return;
     if (Math.round(totals.debit * 100) !== Math.round(totals.credit * 100) || totals.debit <= 0) { setFormMessage('Total debit dan kredit harus sama dan lebih besar dari nol.'); return; }
     if (lines.some(l => !l.account_id || (!Number(l.debit) && !Number(l.credit)))) { setFormMessage('Pilih akun dan isi debit atau kredit di setiap baris.'); return; }
+    if (!checkerId || !approverId || checkerId === approverId || checkerId === makerUserId || approverId === makerUserId) { setFormMessage('Pilih checker dan approver yang berbeda dari maker dan satu sama lain.'); return; }
+    if (lines.some(line => requiredDimensionRules.filter(rule => rule.account_id === line.account_id).some(rule => !line.dimensions[rule.dimension_id]))) { setFormMessage('Lengkapi mandatory dimension pada semua baris jurnal.'); return; }
     setSaving(true);
-    const { error } = await supabase.rpc('create_journal', { p_entry_date: date, p_memo: memo, p_lines: lines.map(l => ({ account_id: l.account_id, description: l.description, debit: Number(l.debit || 0), credit: Number(l.credit || 0) })) });
+    const { error } = await supabase.rpc('create_journal_draft', {
+      p_entry_date: date,
+      p_memo: memo,
+      p_checker_id: checkerId,
+      p_approver_id: approverId,
+      p_lines: lines.map(line => ({
+        account_id: line.account_id,
+        description: line.description,
+        debit: Number(line.debit || 0),
+        credit: Number(line.credit || 0),
+        dimensions: requiredDimensionRules.filter(rule => rule.account_id === line.account_id).map(rule => ({
+          dimension_id: rule.dimension_id,
+          value_id: line.dimensions[rule.dimension_id],
+        })),
+      })),
+    });
     setSaving(false);
     if (error) { setFormMessage(error.message); return; }
-    setShowJournal(false); setMemo(''); setLines([blankLine(), blankLine()]); await load();
+    setShowJournal(false); setMemo(''); setLines([blankLine(), blankLine()]); setCheckerId(''); setApproverId(''); await load();
   }
 
   return <div className="app-shell">
@@ -184,20 +235,23 @@ export default function DashboardPage() {
         <div className="breadcrumb">Workspace <span>/</span> <b>{activeModule === 'overview' ? 'Ringkasan' : navigationGroups.flatMap(group => group.items).find(item => item.id === activeModule)?.label}</b></div>
         <div className="top-actions"><div className="period-chip"><span className={`status-dot${dataReady?'':' idle'}`}/>{loading?'Menghubungkan…':dataReady?'Data Supabase':'Data belum tersedia'}</div><button className="avatar-small" title={email}>{(email[0] || 'U').toUpperCase()}</button></div>
       </header>
-      {activeModule === 'overview' ? <div className="content"><div className="page-heading"><div><p className="eyebrow">{new Date().toLocaleDateString('id-ID',{weekday:'long',day:'2-digit',month:'long',year:'numeric'}).toUpperCase()}</p><h1>Ringkasan keuangan</h1><p className="muted">Pantau posisi keuangan dan aktivitas terbaru perusahaan.</p></div><button className="primary-btn compact" onClick={()=>{setFormMessage('');setShowJournal(true)}}><Plus size={17}/>Buat jurnal</button></div>
+      {activeModule === 'overview' ? <div className="content"><div className="page-heading"><div><p className="eyebrow">{new Date().toLocaleDateString('id-ID',{weekday:'long',day:'2-digit',month:'long',year:'numeric'}).toUpperCase()}</p><h1>Ringkasan keuangan</h1><p className="muted">Pantau posisi keuangan dan aktivitas terbaru perusahaan.</p></div><button className="primary-btn compact" onClick={()=>void openJournalForm()}><Plus size={17}/>Buat draft jurnal</button></div>
       {setupMessage && <div className="setup-banner"><ShieldCheck size={19}/><span><b>{isConfigured ? 'Data Supabase belum tersedia' : 'Langkah setup diperlukan'}</b><small>{setupMessage}</small></span><button className="text-btn" onClick={()=>void load()} disabled={loading}>{loading?'Memuat…':'Coba lagi'}</button></div>}
       <div className="metric-grid"><Metric icon={<Wallet size={18}/>} label="Total debit tercatat" value={dataReady?money(balances.debit):'—'} foot={dataReady?'Akumulasi jurnal terposting':'Menunggu koneksi Supabase'} tone="blue"/><Metric icon={<ArrowDownLeft size={18}/>} label="Pendapatan" value={dataReady?money(balances.revenue):'—'} foot="Akumulasi jurnal terposting" tone="green"/><Metric icon={<ArrowUpRight size={18}/>} label="Beban operasional" value={dataReady?money(balances.expense):'—'} foot="Akumulasi HPP dan beban" tone="orange"/><Metric icon={<Activity size={18}/>} label="Jurnal seimbang" value={dataReady?money(balances.debit-balances.credit):'—'} foot="Selisih debit − kredit" tone="violet"/></div>
       <section className="reports-section" id="reports"><div className="reports-heading"><div><p className="eyebrow">ANALISIS KEUANGAN</p><h2>Laporan keuangan</h2><p className="muted">Ringkasan pendapatan dan beban dari jurnal terposting.</p></div><span className="report-period">6 bulan terakhir</span></div><div className="report-grid"><section className="panel report-panel"><div className="panel-head"><div><h2>Pendapatan &amp; beban</h2><p>Perbandingan per bulan</p></div></div><div className="chart-legend"><span><i className="legend-revenue"/>Pendapatan</span><span><i className="legend-expense"/>Beban</span></div><div className="bar-chart" role="img" aria-label="Grafik perbandingan pendapatan dan beban enam bulan terakhir">{report.months.map(month=><div className="bar-month" key={month.key}><div className="bar-pair"><div className="bar-column"><span className="bar-tooltip">{money(month.revenue)}</span><i className="bar revenue-bar" style={{height:`${month.revenue > 0 ? Math.max(month.revenue / reportMax * 100, 3) : 0}%`}}/></div><div className="bar-column"><span className="bar-tooltip">{money(month.expense)}</span><i className="bar expense-bar" style={{height:`${month.expense > 0 ? Math.max(month.expense / reportMax * 100, 3) : 0}%`}}/></div></div><span className="bar-month-label">{month.label}</span></div>)}</div></section><section className="panel report-panel"><div className="panel-head"><div><h2>Komposisi beban</h2><p>Seluruh periode tercatat</p></div></div>{totalReportedExpenses ? <div className="expense-chart"><div className="expense-donut" role="img" aria-label={`HPP ${Math.round(cogsShare)} persen, beban operasional ${Math.round(100-cogsShare)} persen`} style={{background:`conic-gradient(#e9a45b 0 ${cogsShare}%, #7f69b5 ${cogsShare}% 100%)`}}><span>{money(totalReportedExpenses)}</span></div><div className="expense-legend"><div><i className="legend-cogs"/><span>Harga pokok penjualan<small>{money(report.cogs)}</small></span></div><div><i className="legend-operating"/><span>Beban operasional<small>{money(report.operatingExpense)}</small></span></div></div></div> : <div className="report-empty">Belum ada data beban untuk ditampilkan.</div>}</section></div></section>
       <section className="panel journal-panel" id="journals"><div className="panel-head"><div><h2>Aktivitas jurnal</h2><p>Catatan jurnal terbaru di buku besar.</p></div><div className="panel-actions"><label className="searchbox"><Search size={15}/><input placeholder="Cari jurnal..." value={query} onChange={e=>setQuery(e.target.value)}/></label><button className="secondary-btn" onClick={()=>downloadCsv(filtered)}><FileDown size={15}/>Ekspor</button></div></div><div className="table-wrap"><table><thead><tr><th>NOMOR JURNAL</th><th>TANGGAL</th><th>DESKRIPSI</th><th>STATUS</th><th></th></tr></thead><tbody>{loading ? <tr><td colSpan={5} className="empty">Memuat data…</td></tr> : filtered.length ? filtered.map(j=><tr key={j.id}><td className="journal-id">{j.journal_no}</td><td>{new Date(j.entry_date+'T00:00:00').toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'})}</td><td>{j.memo || 'Jurnal umum'}</td><td><span className={`badge${j.status==='reversed'?' reversed':''}`}><i/>{j.status==='reversed'?'Dibalik':'Terposting'}</span></td><td><button className="row-menu">•••</button></td></tr>) : <tr><td colSpan={5} className="empty"><div className="empty-icon"><BookOpen size={21}/></div><b>Belum ada jurnal</b><span>Jurnal yang kamu buat akan muncul di sini.</span></td></tr>}</tbody></table></div><div className="table-foot">Menampilkan {filtered.length} jurnal terbaru <span>{dataReady?<>Saldo debit {money(balances.debit)} <b>·</b> kredit {money(balances.credit)}</>:'Saldo belum tersedia'}</span></div></section>
       <div className="lower-grid"><section className="panel accounts-panel" id="accounts"><div className="panel-head"><div><h2>Bagan akun</h2><p>Akun aktif untuk pencatatan transaksi Supabase.</p></div><button className="text-btn">Lihat semua <ArrowRightIcon/></button></div>{accounts.length ? <div className="account-list">{accounts.slice(0,5).map(a=><div className="account-row" key={a.id}><span className="account-code">{a.code}</span><span className="account-name">{a.name}<small>{labelCategory(a.category)}</small></span><span className="account-side">{a.normal_side === 'debit' ? 'Debit' : 'Kredit'}</span></div>)}</div> : <div className="small-empty">{dataReady?'Belum ada akun aktif di database.':'Data akun belum dimuat.'}</div>}</section><section className="panel health-panel"><div className="panel-head"><div><h2>Kontrol pembukuan</h2><p>Pemeriksaan dasar integritas jurnal.</p></div><span className="health-icon"><ShieldCheck size={18}/></span></div><div className="health-row"><span><i className="green-dot"/>Keseimbangan jurnal</span><b>{dataReady?(Math.round((balances.debit-balances.credit)*100)===0?'Seimbang':'Perlu diperiksa'):'Belum dimuat'}</b></div><div className="health-row"><span><i className="green-dot"/>Akun aktif</span><b>{dataReady?`${accounts.length} akun`:'Belum dimuat'}</b></div><div className="health-row"><span><i className="green-dot"/>Status periode</span><b>Belum tersedia</b></div><p className="health-note">Jurnal yang sudah terposting tidak dapat diedit. Koreksi dilakukan melalui jurnal pembalik.</p></section></div>
       <footer className="footer">Neraca Finance Workspace <span>•</span> MVP 0.1 <span className="footer-right">Data diperbarui saat halaman dibuka</span></footer></div>
-        : <div className="content"><ModuleWorkspace moduleId={activeModule}/></div>}
+        : isWorkflowModule(activeModule)
+          ? <FinanceWorkflows moduleId={activeModule}/>
+          : <div className="content"><ModuleWorkspace moduleId={activeModule}/></div>}
     </main>
-      {showJournal && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowJournal(false)}}><form className="journal-modal" onSubmit={createJournal}><div className="modal-head"><div><p className="eyebrow">BUKU BESAR</p><h2>Jurnal umum baru</h2></div><button type="button" className="icon-btn" onClick={()=>setShowJournal(false)}><X size={20}/></button></div><div className="modal-fields"><label>Tanggal transaksi<input type="date" value={date} onChange={e=>setDate(e.target.value)} required/></label><label>Deskripsi jurnal<input value={memo} onChange={e=>setMemo(e.target.value)} placeholder="Contoh: Pembayaran sewa kantor" required maxLength={200}/></label></div><div className="lines-heading"><b>Rincian jurnal</b><span>Debit harus sama dengan kredit</span></div><div className="line-table"><div className="line-labels"><span>AKUN</span><span>KETERANGAN</span><span>DEBIT</span><span>KREDIT</span><span></span></div>{lines.map((line,i)=><div className="line-inputs" key={i}><select value={line.account_id} onChange={e=>changeLine(setLines,i,'account_id',e.target.value)} required><option value="">Pilih akun</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}</select><input placeholder="Keterangan" value={line.description} onChange={e=>changeLine(setLines,i,'description',e.target.value)}/><input type="number" min="0" step="0.01" placeholder="0" value={line.debit} onChange={e=>changeLine(setLines,i,'debit',e.target.value)}/><input type="number" min="0" step="0.01" placeholder="0" value={line.credit} onChange={e=>changeLine(setLines,i,'credit',e.target.value)}/><button type="button" className="remove-line" disabled={lines.length<=2} onClick={()=>setLines(lines.filter((_,idx)=>idx!==i))}><X size={15}/></button></div>)}</div><button type="button" className="add-line" onClick={()=>setLines([...lines,blankLine()])}><Plus size={15}/>Tambah baris</button><div className="totals-row"><span>Total</span><b>{money(totals.debit)}</b><b>{money(totals.credit)}</b></div>{formMessage && <div className="notice form-notice">{formMessage}</div>}<div className="modal-foot"><span className={Math.round((totals.debit-totals.credit)*100)===0&&totals.debit>0?'balanced':'unbalanced'}><span/>{Math.round((totals.debit-totals.credit)*100)===0&&totals.debit>0?'Seimbang':'Belum seimbang'}</span><button type="button" className="secondary-btn" onClick={()=>setShowJournal(false)}>Batal</button><button className="primary-btn compact" disabled={saving||!accounts.length}>{saving?'Menyimpan…':'Posting jurnal'}</button></div></form></div>}
+      {showJournal && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowJournal(false)}}><form className="journal-modal" onSubmit={createJournal}><div className="modal-head"><div><p className="eyebrow">BUKU BESAR · APPROVAL</p><h2>Draft jurnal umum</h2></div><button type="button" className="icon-btn" onClick={()=>setShowJournal(false)}><X size={20}/></button></div><div className="modal-fields workflow-modal-fields"><label>Tanggal transaksi<input type="date" value={date} onChange={e=>setDate(e.target.value)} required/></label><label>Deskripsi jurnal<input value={memo} onChange={e=>setMemo(e.target.value)} placeholder="Contoh: Pembayaran sewa kantor" required maxLength={200}/></label><label>Checker<select value={checkerId} onChange={e=>{setCheckerId(e.target.value);if(approverId===e.target.value)setApproverId('')}} required><option value="">Pilih checker</option>{financeMembers.filter(member=>member.user_id!==makerUserId&&member.user_id!==approverId).map(member=><option key={member.user_id} value={member.user_id}>{member.email} · {member.role}</option>)}</select></label><label>Approver<select value={approverId} onChange={e=>setApproverId(e.target.value)} required><option value="">Pilih approver</option>{financeMembers.filter(member=>member.user_id!==makerUserId&&member.user_id!==checkerId).map(member=><option key={member.user_id} value={member.user_id}>{member.email} · {member.role}</option>)}</select></label></div><div className="lines-heading"><b>Rincian jurnal</b><span>Debit harus sama dengan kredit</span></div><div className="line-table"><div className="line-labels"><span>AKUN</span><span>KETERANGAN</span><span>DEBIT</span><span>KREDIT</span><span></span></div>{lines.map((line,i)=><div className="line-wrapper" key={i}><div className="line-inputs"><select value={line.account_id} onChange={e=>changeLine(setLines,i,'account_id',e.target.value)} required><option value="">Pilih akun</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}</select><input placeholder="Keterangan" value={line.description} onChange={e=>changeLine(setLines,i,'description',e.target.value)}/><input type="number" min="0" step="0.01" placeholder="0" value={line.debit} onChange={e=>changeLine(setLines,i,'debit',e.target.value)}/><input type="number" min="0" step="0.01" placeholder="0" value={line.credit} onChange={e=>changeLine(setLines,i,'credit',e.target.value)}/><button type="button" className="remove-line" disabled={lines.length<=2} onClick={()=>setLines(lines.filter((_,idx)=>idx!==i))}><X size={15}/></button></div>{requiredDimensionRules.filter(rule=>rule.account_id===line.account_id).map(rule=><label className="journal-dimension-select" key={rule.dimension_id}>Wajib: {journalDimensions.find(dimension=>dimension.id===rule.dimension_id)?.name || 'Dimensi'}<select required value={line.dimensions[rule.dimension_id]||''} onChange={event=>setLines(old=>old.map((current,index)=>index===i?{...current,dimensions:{...current.dimensions,[rule.dimension_id]:event.target.value}}:current))}><option value="">Pilih nilai dimensi</option>{journalDimensionValues.filter(value=>value.dimension_id===rule.dimension_id).map(value=><option key={value.id} value={value.id}>{value.code} · {value.name}</option>)}</select></label>)}</div>)}</div><button type="button" className="add-line" onClick={()=>setLines([...lines,blankLine()])}><Plus size={15}/>Tambah baris</button><div className="totals-row"><span>Total</span><b>{money(totals.debit)}</b><b>{money(totals.credit)}</b></div>{formMessage && <div className="notice form-notice">{formMessage}</div>}<div className="workflow-success journal-approval-note">Draft tidak langsung diposting: checker melakukan review terlebih dahulu, lalu approver menyetujui dan mem-post jurnal.</div><div className="modal-foot"><span className={Math.round((totals.debit-totals.credit)*100)===0&&totals.debit>0?'balanced':'unbalanced'}><span/>{Math.round((totals.debit-totals.credit)*100)===0&&totals.debit>0?'Seimbang':'Belum seimbang'}</span><button type="button" className="secondary-btn" onClick={()=>setShowJournal(false)}>Batal</button><button className="primary-btn compact" disabled={saving||!accounts.length}>{saving?'Menyimpan…':'Kirim ke checker'}</button></div></form></div>}
     </div>;
 }
 
 function Metric({icon,label,value,foot,tone}:{icon:React.ReactNode;label:string;value:string;foot:string;tone:string}){return <div className="metric-card"><div className="metric-top"><span className={`metric-icon ${tone}`}>{icon}</span><span className="metric-period">DATA SUPABASE</span></div><div className="metric-label">{label}</div><div className="metric-value">{value}</div><div className="metric-foot">{foot}</div></div>}
+function isWorkflowModule(moduleId: 'overview' | ModuleId): moduleId is WorkflowModule { return ['dimensions','recurring','accrual','approval'].includes(moduleId); }
 function ArrowRightIcon(){return <span aria-hidden>↗</span>}
 function labelCategory(c:string){return ({asset:'Aset',liability:'Liabilitas',equity:'Ekuitas',revenue:'Pendapatan',expense:'Beban',cogs:'Harga Pokok Penjualan'} as Record<string,string>)[c]||c}
 function changeLine(setter:React.Dispatch<React.SetStateAction<LineDraft[]>>,i:number,key:keyof LineDraft,value:string){setter(old=>old.map((l,idx)=>idx===i?{...l,[key]:value,...(key==='debit'&&Number(value)>0?{credit:''}:{}),...(key==='credit'&&Number(value)>0?{debit:''}:{})}:l))}

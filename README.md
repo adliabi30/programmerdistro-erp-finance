@@ -26,11 +26,13 @@ Push this folder to a GitHub repository, import that repository in Vercel, set `
 
 ## Current MVP boundary
 
-Included: sign-up/sign-in, organization isolation, starter CoA, journal entry posting with balanced debit/credit and mandatory-dimension validation, sequential yearly journal numbering, read-only posted journal records, recent activity export to CSV, a six-month revenue/expense report aggregated in Supabase, and audit events for module-table changes.
+Included: sign-up/sign-in, organization isolation, starter CoA, journal drafts with mandatory-dimension validation and maker-checker-approver review, recurring journal schedules, accrual drafts with scheduled auto-reversal, sequential yearly journal numbering, read-only posted journal records, recent activity export to CSV, a six-month revenue/expense report aggregated in Supabase, and audit events for module-table changes.
 
-The standalone root `dashboard.html` is a static UI prototype. The authenticated Next.js `/dashboard` route contains navigation and read-only Supabase views for CoA, mandatory dimensions, recurring journals, accruals, approvals, AP, AR, cash/bank, inventory, fixed assets, tax codes, period locks, and audit logs. The corresponding records are organization-scoped and shown only when present in the database; create, approve, reconcile, and posting workflows for these modules are not implemented yet.
+The standalone root `dashboard.html` is a static UI prototype. The authenticated Next.js `/dashboard` route has interactive Supabase workflows for mandatory dimensions, recurring journals, accruals/auto-reversal, and maker-checker-approver. Other module records (CoA, AP, AR, cash/bank, inventory, fixed assets, tax codes, period locks, and audit logs) remain read-only. The “Simulasikan” actions validate inputs locally and do not write data; “Simpan” and approval actions write to Supabase after an explicit confirmation.
 
-Not implemented operationally yet: AP/AR posting and settlement flows, inventory valuation/GRNI, fixed-asset depreciation posting, tax calculation/reporting, bank reconciliation workflow, approval transitions, period close/reopen UI, automatic accrual reversal, multi-currency, full financial statements, and role-management screens. These need further procedures, UI, and domain review before being offered as production accounting controls.
+Apply migrations in filename order before using the workflows. Migration `202612050004_finance_workflows.sql` revokes direct browser execution of the legacy journal-posting RPC, so manual journals must go through draft review. Recurring schedules and accrual reversals run automatically only when the Supabase project has `pg_cron` available; otherwise configure an external trusted scheduler for the private finance job. The workflow migration is not automatically applied by this app.
+
+Not implemented operationally yet: AP/AR posting and settlement flows, inventory valuation/GRNI, fixed-asset depreciation posting, tax calculation/reporting, bank reconciliation workflow, period close/reopen UI, multi-currency, full financial statements, and role-management screens. These need further procedures, UI, and domain review before being offered as production accounting controls.
 
 ## Important
 
