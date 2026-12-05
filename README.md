@@ -24,7 +24,7 @@ Push this folder to a GitHub repository, import that repository in Vercel, set `
 
 ## Current MVP boundary
 
-Included: sign-up/sign-in, organization isolation, starter CoA, journal entry posting with balanced debit/credit validation, sequential yearly journal numbering, read-only posted journal records, and recent activity export to CSV.
+Included: sign-up/sign-in, organization isolation, starter CoA, journal entry posting with balanced debit/credit validation, sequential yearly journal numbering, read-only posted journal records, recent activity export to CSV, and a visual six-month revenue/expense report with expense composition.
 
 Not included yet: AP, AR, inventory valuation/GRNI, fixed assets, tax/Coretax, bank reconciliation, approval workflows, period closing, reversal workflow, multi-currency, full financial statements, audit event history, and role-management screens. These need separate milestones and domain review before being offered as production accounting controls.
 
