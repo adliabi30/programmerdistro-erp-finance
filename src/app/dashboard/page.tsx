@@ -56,6 +56,10 @@ export default function DashboardPage() {
     setSetupMessage('');
     if (!supabase) { setSetupMessage('Database belum terhubung. Isi environment variables Supabase dan jalankan seluruh migrasi SQL.'); setLoading(false); return; }
     const { data: auth, error: authError } = await supabase.auth.getUser();
+    if (authError?.name === 'AuthSessionMissingError' || (!authError && !auth.user)) {
+      router.replace('/login');
+      return;
+    }
     if (authError) { setSetupMessage(`Gagal memverifikasi sesi Supabase: ${authError.message}`); setLoading(false); return; }
     if (!auth.user) { router.replace('/login'); return; }
     setEmail(auth.user.email || '');

@@ -23,7 +23,7 @@ export default function LoginPage() {
     setBusy(false);
     if (result.error) { setMessage(result.error.message); return; }
     if (mode === 'signup' && !result.data.session) { setMessage('Cek email untuk mengonfirmasi akun, lalu masuk.'); return; }
-    router.push('/dashboard'); router.refresh();
+    router.replace('/dashboard'); router.refresh();
   }
 
   return <main className="login-shell">
