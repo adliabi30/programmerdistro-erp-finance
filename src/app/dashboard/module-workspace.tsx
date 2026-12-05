@@ -10,6 +10,8 @@ export type ModuleId =
   | 'recurring'
   | 'accrual'
   | 'approval'
+  | 'approval-master'
+  | 'super-admin'
   | 'ap'
   | 'ar'
   | 'cash'
@@ -17,7 +19,9 @@ export type ModuleId =
   | 'assets'
   | 'tax'
   | 'period'
-  | 'audit';
+  | 'audit'
+  | 'settings'
+  | 'help';
 
 type ModuleConfig = {
   title: string;
@@ -113,6 +117,30 @@ const configs: Record<ModuleId, ModuleConfig> = {
     ],
     orderBy: 'created_at',
     empty: 'Belum ada draft jurnal. Aksi checker dan approver belum tersedia di UI.',
+  },
+  'approval-master': {
+    title: 'Master checker & approver',
+    description: 'Hak checker dan approver untuk anggota admin/finance.',
+    table: 'finance_approval_assignments',
+    columns: [
+      { key: 'user_id', label: 'ID anggota' },
+      { key: 'can_check', label: 'Checker' },
+      { key: 'can_approve', label: 'Approver' },
+      { key: 'updated_at', label: 'Diperbarui' },
+    ],
+    orderBy: 'updated_at',
+    empty: 'Belum ada konfigurasi master approval.',
+  },
+  'super-admin': {
+    title: 'Super Admin',
+    description: 'Administrasi pengguna organisasi.',
+    table: 'organizations',
+    columns: [
+      { key: 'name', label: 'Organisasi' },
+      { key: 'id', label: 'ID organisasi' },
+    ],
+    orderBy: 'name',
+    empty: 'Belum ada organisasi.',
   },
   ap: {
     title: 'Accounts Payable · AP',
@@ -230,6 +258,33 @@ const configs: Record<ModuleId, ModuleConfig> = {
     ],
     orderBy: 'created_at',
     empty: 'Belum ada aktivitas yang tercatat di audit log.',
+  },
+  settings: {
+    title: 'Pengaturan',
+    description: 'Preferensi keuangan dan identitas pajak organisasi.',
+    table: 'organization_finance_settings',
+    columns: [
+      { key: 'legal_name', label: 'Nama legal' },
+      { key: 'tax_registration_number', label: 'Nomor pajak' },
+      { key: 'tax_country_code', label: 'Negara' },
+      { key: 'base_currency', label: 'Mata uang' },
+      { key: 'timezone', label: 'Zona waktu' },
+      { key: 'fiscal_year_start_month', label: 'Awal tahun fiskal' },
+    ],
+    orderBy: 'updated_at',
+    empty: 'Preferensi keuangan belum diatur.',
+  },
+  help: {
+    title: 'Pusat bantuan',
+    description: 'Artikel panduan dan permintaan bantuan organisasi.',
+    table: 'finance_help_articles',
+    columns: [
+      { key: 'category', label: 'Kategori' },
+      { key: 'title', label: 'Judul' },
+      { key: 'content', label: 'Panduan' },
+    ],
+    orderBy: 'category',
+    empty: 'Belum ada artikel bantuan.',
   },
 };
 

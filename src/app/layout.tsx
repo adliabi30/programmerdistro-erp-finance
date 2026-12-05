@@ -2,8 +2,13 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Neraca — Finance Workspace',
-  description: 'MVP ERP Finance oleh Programmerdistro',
+  title: 'ERP Finance — Programmerdistro',
+  description: 'Workspace ERP Finance dengan kontrol akuntansi dan approval.',
+  icons: {
+    icon: '/icon.png',
+    shortcut: '/icon.png',
+    apple: '/icon.png',
+  },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

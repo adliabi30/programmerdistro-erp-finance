@@ -8,7 +8,7 @@ type AccountOption = { id: string; code: string; name: string };
 type DimensionOption = { id: string; code: string; name: string };
 type DimensionValue = { id: string; dimension_id: string; code: string; name: string };
 type DimensionRule = { account_id: string; dimension_id: string; is_required: boolean };
-type ApprovalMember = { user_id: string; email: string; role: string };
+type ApprovalMember = { user_id: string; email: string; role: string; can_check: boolean; can_approve: boolean };
 type DraftRecord = {
   id: string; draft_no: string; entry_date: string; memo: string; status: string; created_by: string;
 };
@@ -283,6 +283,10 @@ export default function FinanceWorkflows({ moduleId }: { moduleId: WorkflowModul
     </div>
     {errorMessage && <div className="notice form-notice" role="alert">{errorMessage}</div>}
     {notice && <div className="workflow-success" role="status">{notice}</div>}
+    {(moduleId === 'recurring' || moduleId === 'accrual')
+      && (!members.some(member => member.can_check && member.user_id !== userId)
+        || !members.some(member => member.can_approve && member.user_id !== userId))
+      && <div className="notice form-notice" role="status">Checker/approver belum dikonfigurasi untuk dipilih. Aktifkan anggota melalui modul “Master checker &amp; approver” di menu sebelah kiri.</div>}
 
     {moduleId === 'dimensions' && <div className="workflow-grid">
       <section className="panel workflow-panel">
@@ -339,8 +343,8 @@ export default function FinanceWorkflows({ moduleId }: { moduleId: WorkflowModul
           <label>Nilai jurnal<input type="number" min="0.01" step="0.01" value={entryForm.amount} onChange={event => setEntryForm({ ...entryForm, amount: event.target.value })} required/></label>
           <EntryAccountSelect label="Akun debit" value={entryForm.debitAccountId} accounts={accounts} onChange={value => setEntryForm({ ...entryForm, debitAccountId: value })}/>
           <EntryAccountSelect label="Akun kredit" value={entryForm.creditAccountId} accounts={accounts} onChange={value => setEntryForm({ ...entryForm, creditAccountId: value })}/>
-          <MemberSelect label="Checker" value={entryForm.checkerId} members={members} currentUser={userId} other={entryForm.approverId} onChange={value => setEntryForm({ ...entryForm, checkerId: value })}/>
-          <MemberSelect label="Approver" value={entryForm.approverId} members={members} currentUser={userId} other={entryForm.checkerId} onChange={value => setEntryForm({ ...entryForm, approverId: value })}/>
+          <MemberSelect label="Checker" role="checker" value={entryForm.checkerId} members={members} currentUser={userId} other={entryForm.approverId} onChange={value => setEntryForm({ ...entryForm, checkerId: value })}/>
+          <MemberSelect label="Approver" role="approver" value={entryForm.approverId} members={members} currentUser={userId} other={entryForm.checkerId} onChange={value => setEntryForm({ ...entryForm, approverId: value })}/>
           <DimensionSelectors accounts={[entryForm.debitAccountId,entryForm.creditAccountId]} rules={rules} dimensions={dimensions} values={dimensionValues} selected={lineDimensions} onChange={(key,value)=>setLineDimensions(old=>({...old,[key]:value}))}/>
           <div className="workflow-actions workflow-wide"><button type="button" className="secondary-btn" onClick={() => simulate(`Jadwal ${entryForm.name || '(tanpa nama)'} akan membuat draft ${entryForm.frequency} mulai ${entryForm.startsOn}.`, validateRecurring())}>Simulasikan</button><button className="primary-btn compact" disabled={busy}>Simpan jadwal</button><button type="button" className="secondary-btn" onClick={() => void runDueSchedules()} disabled={busy}>Proses jadwal jatuh tempo</button></div>
         </form>
@@ -361,8 +365,8 @@ export default function FinanceWorkflows({ moduleId }: { moduleId: WorkflowModul
           <label>Nilai akrual<input type="number" min="0.01" step="0.01" value={entryForm.amount} onChange={event => setEntryForm({ ...entryForm, amount: event.target.value })} required/></label>
           <EntryAccountSelect label="Akun debit" value={entryForm.debitAccountId} accounts={accounts} onChange={value => setEntryForm({ ...entryForm, debitAccountId: value })}/>
           <EntryAccountSelect label="Akun kredit" value={entryForm.creditAccountId} accounts={accounts} onChange={value => setEntryForm({ ...entryForm, creditAccountId: value })}/>
-          <MemberSelect label="Checker" value={entryForm.checkerId} members={members} currentUser={userId} other={entryForm.approverId} onChange={value => setEntryForm({ ...entryForm, checkerId: value })}/>
-          <MemberSelect label="Approver" value={entryForm.approverId} members={members} currentUser={userId} other={entryForm.checkerId} onChange={value => setEntryForm({ ...entryForm, approverId: value })}/>
+          <MemberSelect label="Checker" role="checker" value={entryForm.checkerId} members={members} currentUser={userId} other={entryForm.approverId} onChange={value => setEntryForm({ ...entryForm, checkerId: value })}/>
+          <MemberSelect label="Approver" role="approver" value={entryForm.approverId} members={members} currentUser={userId} other={entryForm.checkerId} onChange={value => setEntryForm({ ...entryForm, approverId: value })}/>
           <DimensionSelectors accounts={[entryForm.debitAccountId,entryForm.creditAccountId]} rules={rules} dimensions={dimensions} values={dimensionValues} selected={lineDimensions} onChange={(key,value)=>setLineDimensions(old=>({...old,[key]:value}))}/>
           <div className="workflow-actions workflow-wide"><button type="button" className="secondary-btn" onClick={() => simulate(`Akrual ${entryForm.reference || '(tanpa referensi)'} akan dibuat sebagai draft approval; pembalik dijadwalkan ${entryForm.reversalDate}.`, validateAccrual())}>Simulasikan</button><button className="primary-btn compact" disabled={busy}>Simpan accrual</button></div>
         </form>
@@ -402,8 +406,9 @@ function EntryAccountSelect({ label, value, accounts, onChange }: { label: strin
   return <label>{label}<select value={value} onChange={event => onChange(event.target.value)} required><option value="">Pilih akun posting</option>{accounts.map(account => <option value={account.id} key={account.id}>{account.code} · {account.name}</option>)}</select></label>;
 }
 
-function MemberSelect({ label, value, members, currentUser, other, onChange }: { label: string; value: string; members: ApprovalMember[]; currentUser: string; other: string; onChange: (value: string) => void }) {
-  return <label>{label}<select value={value} onChange={event => onChange(event.target.value)} required><option value="">Pilih anggota berbeda</option>{members.filter(member => member.user_id !== currentUser && member.user_id !== other).map(member => <option value={member.user_id} key={member.user_id}>{member.email} · {member.role}</option>)}</select></label>;
+function MemberSelect({ label, role, value, members, currentUser, other, onChange }: { label: string; role: 'checker' | 'approver'; value: string; members: ApprovalMember[]; currentUser: string; other: string; onChange: (value: string) => void }) {
+  const isEligible = (member: ApprovalMember) => role === 'checker' ? member.can_check : member.can_approve;
+  return <label>{label}<select value={value} onChange={event => onChange(event.target.value)} required><option value="">Pilih anggota aktif</option>{members.filter(member => isEligible(member) && member.user_id !== currentUser && member.user_id !== other).map(member => <option value={member.user_id} key={member.user_id}>{member.email} · {member.role}</option>)}</select></label>;
 }
 
 function DimensionSelectors({ accounts, rules, dimensions, values, selected, onChange }: { accounts: string[]; rules: DimensionRule[]; dimensions: DimensionOption[]; values: DimensionValue[]; selected: Record<string, string>; onChange: (key: string, value: string) => void }) {
