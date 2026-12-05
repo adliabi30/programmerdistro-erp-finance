@@ -204,7 +204,7 @@ export default function DashboardPage() {
       { id: 'help' as const, label: 'Pusat bantuan', icon: <CircleHelp size={17}/> },
     ] },
     { title: 'SUPER ADMIN', items: isSuperAdmin ? [
-      { id: 'super-admin' as const, label: 'Kelola User Organisasi', icon: <ShieldCheck size={17}/> },
+      { id: 'super-admin' as const, label: 'Tambah Pengguna', icon: <ShieldCheck size={17}/> },
     ] : [] },
   ];
 

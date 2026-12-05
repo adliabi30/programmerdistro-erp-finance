@@ -116,7 +116,7 @@ export default function SuperAdminUsers() {
 
   return <div className="content finance-workflow">
     <div className="page-heading">
-      <div><p className="eyebrow">AKSES PLATFORM · SUPER ADMIN</p><h1>Kelola User Organisasi</h1>
+      <div><p className="eyebrow">AKSES PLATFORM · SUPER ADMIN</p><h1>Tambah Pengguna</h1>
         <p className="muted">Undang pengguna dan tetapkan role organisasi sebagai admin atau finance.</p></div>
       <button className="secondary-btn" type="button" onClick={() => void loadOrganizations()} disabled={saving}>Muat ulang</button>
     </div>
