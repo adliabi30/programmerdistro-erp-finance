@@ -121,7 +121,7 @@ export default function SuperAdminUsers() {
       <button className="secondary-btn" type="button" onClick={() => void loadOrganizations()} disabled={saving}>Muat ulang</button>
     </div>
     <div className="setup-banner workflow-simulation-banner">
-      <span><b>Akses terbatas</b><small>Menu ini hanya tersedia untuk email pada FINANCE_SUPER_ADMIN_EMAILS. Pengguna baru menerima undangan Supabase Auth; pengguna yang sudah terdaftar langsung ditambahkan atau diperbarui pada organisasi pilihan.</small></span>
+      <span><b>Akses terbatas</b><small>Menu ini hanya tersedia untuk akun dengan role platform Super Admin aktif. Pengguna baru menerima undangan Supabase Auth; pengguna yang sudah terdaftar langsung ditambahkan atau diperbarui pada organisasi pilihan.</small></span>
     </div>
     {errorMessage && <div className="notice form-notice" role="alert">{errorMessage}</div>}
     {notice && <div className="workflow-success" role="status">{notice}</div>}

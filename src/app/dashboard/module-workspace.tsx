@@ -119,9 +119,9 @@ const configs: Record<ModuleId, ModuleConfig> = {
     empty: 'Belum ada draft jurnal. Aksi checker dan approver belum tersedia di UI.',
   },
   'approval-master': {
-    title: 'Master checker & approver',
-    description: 'Hak checker dan approver untuk anggota admin/finance.',
-    table: 'finance_approval_assignments',
+    title: 'Master Pengguna & Hak Akses',
+    description: 'Role, status, dan hak kerja pengguna organisasi.',
+    table: 'organization_user_access',
     columns: [
       { key: 'user_id', label: 'ID anggota' },
       { key: 'can_check', label: 'Checker' },
@@ -129,7 +129,7 @@ const configs: Record<ModuleId, ModuleConfig> = {
       { key: 'updated_at', label: 'Diperbarui' },
     ],
     orderBy: 'updated_at',
-    empty: 'Belum ada konfigurasi master approval.',
+    empty: 'Belum ada data akses pengguna.',
   },
   'super-admin': {
     title: 'Super Admin',

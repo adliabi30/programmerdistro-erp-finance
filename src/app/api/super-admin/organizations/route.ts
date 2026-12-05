@@ -24,19 +24,20 @@ async function authorize(request: NextRequest): Promise<SuperAdminContext | Next
   const { data: authData, error: authError } = await authClient.auth.getUser(token);
   if (authError || !authData.user) return jsonError('Sesi login tidak valid atau sudah kedaluwarsa.', 401);
 
-  const allowedEmails = (process.env.FINANCE_SUPER_ADMIN_EMAILS || '')
-    .split(',')
-    .map(email => email.trim().toLowerCase())
-    .filter(Boolean);
-  if (!authData.user.email || !allowedEmails.includes(authData.user.email.toLowerCase())) {
-    return jsonError('Akses super admin tidak diizinkan untuk pengguna ini.', 403);
-  }
-
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!serviceRoleKey) return jsonError('SUPABASE_SERVICE_ROLE_KEY belum dikonfigurasi di server.', 503);
   const admin = createClient(projectUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  const { data: platformRole, error: roleError } = await admin
+    .from('platform_user_roles')
+    .select('user_id')
+    .eq('user_id', authData.user.id)
+    .eq('role', 'super_admin')
+    .eq('status', 'active')
+    .maybeSingle();
+  if (roleError) return jsonError(`Gagal memverifikasi role Super Admin: ${roleError.message}`, 500);
+  if (!platformRole) return jsonError('Akses Super Admin tidak diizinkan untuk pengguna ini.', 403);
   return { user: authData.user, admin };
 }
 
@@ -163,6 +164,23 @@ export async function POST(request: NextRequest) {
     return jsonError(`${action}: ${membershipError.message}`, 500);
   }
 
+  const { data: accessRow, error: accessError } = await context.admin
+    .from('organization_user_access')
+    .update({
+      access_role: role,
+      status: 'active',
+      can_finance: true,
+      updated_by: context.user.id,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('organization_id', organizationId)
+    .eq('user_id', targetUser.id)
+    .select('user_id')
+    .maybeSingle();
+  if (accessError || !accessRow) {
+    return jsonError(`Keanggotaan berhasil disimpan, tetapi status akses gagal diaktifkan: ${accessError?.message || 'Rekaman akses tidak ditemukan.'}`, 500);
+  }
+
   const action = invited || !existingMembership ? 'INSERT' : 'UPDATE';
   const { error: auditError } = await context.admin.from('audit_logs').insert({
     organization_id: organizationId,
@@ -170,7 +188,7 @@ export async function POST(request: NextRequest) {
     action,
     table_name: 'memberships',
     before_data: !invited && existingMembership ? { user_id: targetUser.id, role: existingMembership.role } : null,
-    after_data: { user_id: targetUser.id, email, role },
+    after_data: { user_id: targetUser.id, email, role, status: 'active' },
   });
   if (auditError) {
     return jsonError(`Keanggotaan berhasil disimpan, tetapi audit log gagal: ${auditError.message}`, 500);

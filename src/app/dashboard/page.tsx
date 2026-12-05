@@ -87,6 +87,8 @@ export default function DashboardPage() {
   const [isOperationsOpen, setIsOperationsOpen] = useState(true);
   const [isGovernanceOpen, setIsGovernanceOpen] = useState(true);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [isOrganizationAdmin, setIsOrganizationAdmin] = useState(false);
+  const [organizationRole, setOrganizationRole] = useState('');
   const [superAdminStatusError, setSuperAdminStatusError] = useState('');
 
   const load = useCallback(async () => {
@@ -102,15 +104,17 @@ export default function DashboardPage() {
     if (authError) { setSetupMessage(`Gagal memverifikasi sesi Supabase: ${authError.message}`); setLoading(false); return; }
     if (!auth.user) { router.replace('/login'); return; }
     setEmail(auth.user.email || '');
-    const [accountResult, journalResult, summaryResult] = await Promise.all([
+    const [accountResult, journalResult, summaryResult, membershipResult] = await Promise.all([
       supabase.from('accounts').select('id,code,name,category,normal_side').eq('is_active', true).eq('is_posting', true).order('code'),
       supabase.from('journal_entries').select('id,journal_no,memo,entry_date,status,created_at').order('entry_date', { ascending: false }).limit(8),
       supabase.rpc('get_dashboard_summary'),
+      supabase.from('memberships').select('role').eq('user_id', auth.user.id).order('created_at').limit(1).maybeSingle(),
     ]);
     const queryErrors = [
       accountResult.error ? `Bagan akun: ${accountResult.error.message}` : '',
       journalResult.error ? `Jurnal: ${journalResult.error.message}` : '',
       summaryResult.error ? `Ringkasan: ${summaryResult.error.message}` : '',
+      membershipResult.error ? `Hak anggota: ${membershipResult.error.message}` : '',
     ].filter(Boolean);
     if (queryErrors.length) {
       setSetupMessage(`Data belum berhasil dimuat dari Supabase. ${queryErrors.join(' ')}`);
@@ -127,6 +131,9 @@ export default function DashboardPage() {
     const summary = summaryRows[0];
     setAccounts(accountResult.data || []);
     setJournals(journalResult.data || []);
+    const memberRole = membershipResult.data?.role || '';
+    setOrganizationRole(memberRole);
+    setIsOrganizationAdmin(memberRole === 'admin');
     setBalances({
       debit: Number(summary.total_debit),
       credit: Number(summary.total_credit),
@@ -169,6 +176,8 @@ export default function DashboardPage() {
   const reportMax = Math.max(1, ...report.months.flatMap(month => [month.revenue, month.expense]));
   const totalReportedExpenses = report.cogs + report.operatingExpense;
   const cogsShare = totalReportedExpenses ? (report.cogs / totalReportedExpenses) * 100 : 0;
+  const checkerCandidates = financeMembers.filter(member => member.can_check && member.user_id !== makerUserId && member.user_id !== approverId);
+  const approverCandidates = financeMembers.filter(member => member.can_approve && member.user_id !== makerUserId && member.user_id !== checkerId);
   const navigationGroups: { title: string; items: { id: 'overview' | ModuleId; label: string; icon: React.ReactNode }[] }[] = [
     { title: 'UTAMA', items: [{ id: 'overview' as const, label: 'Ringkasan', icon: <LayoutDashboard size={17}/> }] },
     { title: 'BUKU BESAR & JURNAL', items: [
@@ -178,7 +187,7 @@ export default function DashboardPage() {
       { id: 'recurring' as const, label: 'Recurring journal', icon: <Repeat size={17}/> },
       { id: 'accrual' as const, label: 'Accrual & auto-reversal', icon: <RotateCcw size={17}/> },
       { id: 'approval' as const, label: 'Maker · Checker · Approver', icon: <Workflow size={17}/> },
-      { id: 'approval-master' as const, label: 'Master checker & approver', icon: <ShieldCheck size={17}/> },
+      ...((isOrganizationAdmin || isSuperAdmin) ? [{ id: 'approval-master' as const, label: 'Master Pengguna & Hak Akses', icon: <ShieldCheck size={17}/> }] : []),
     ] },
     { title: 'OPERASIONAL', items: [
       { id: 'ap' as const, label: 'Hutang usaha · AP', icon: <CircleDollarSign size={17}/> },
@@ -202,6 +211,8 @@ export default function DashboardPage() {
   async function logout() { await supabase?.auth.signOut(); router.replace('/login'); }
   async function openJournalForm() {
     setFormMessage('');
+    setCheckerId('');
+    setApproverId('');
     setShowJournal(true);
     setSaving(true);
     if (!supabase) { setFormMessage('Supabase belum dikonfigurasi.'); setSaving(false); return; }
@@ -225,8 +236,9 @@ export default function DashboardPage() {
     setJournalDimensionValues((valuesResult.data || []) as JournalDimensionValue[]);
     const availableCheckers = ((membersResult.data || []) as FinanceMember[]).filter(member => member.can_check && member.user_id !== userResult.data.user?.id);
     const availableApprovers = ((membersResult.data || []) as FinanceMember[]).filter(member => member.can_approve && member.user_id !== userResult.data.user?.id);
-    if (!availableCheckers.length || !availableApprovers.length) {
-      setFormMessage('Checker atau approver belum diaktifkan. Atur hak anggota melalui modul Master checker & approver.');
+    const hasDistinctApprovalPair = availableCheckers.some(checker => availableApprovers.some(approver => approver.user_id !== checker.user_id));
+    if (!hasDistinctApprovalPair) {
+      setFormMessage(`Belum tersedia checker dan approver aktif yang berbeda dari maker dan satu sama lain. ${isOrganizationAdmin || isSuperAdmin ? 'Atur hak anggota di Master Pengguna & Hak Akses.' : 'Minta Admin organisasi mengaktifkan hak tersebut.'}`);
     }
     setSaving(false);
   }
@@ -296,7 +308,7 @@ export default function DashboardPage() {
         </div>)}
       </nav>
       <div className="sidebar-bottom">
-        <div className="user-card"><div className="user-avatar">{(email[0] || 'U').toUpperCase()}</div><span><b>{email || 'Pengguna'}</b><small>Administrator</small></span><button title="Keluar" onClick={logout}><LogOut size={16}/></button></div>
+        <div className="user-card"><div className="user-avatar">{(email[0] || 'U').toUpperCase()}</div><span><b>{email || 'Pengguna'}</b><small>{isSuperAdmin ? 'Super Admin' : organizationRole === 'admin' ? 'Admin' : organizationRole === 'finance' ? 'Finance' : 'Viewer'}</small></span><button title="Keluar" onClick={logout}><LogOut size={16}/></button></div>
       </div>
     </aside>
     <main className="main-area">
@@ -325,7 +337,7 @@ export default function DashboardPage() {
             ? <GovernanceWorkspace moduleId={activeModule}/>
           : <div className="content"><ModuleWorkspace moduleId={activeModule}/></div>}
     </main>
-      {showJournal && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowJournal(false)}}><form className="journal-modal" onSubmit={createJournal}><div className="modal-head"><div><p className="eyebrow">BUKU BESAR · APPROVAL</p><h2>Draft jurnal umum</h2></div><button type="button" className="icon-btn" onClick={()=>setShowJournal(false)}><X size={20}/></button></div><div className="modal-fields workflow-modal-fields"><label>Tanggal transaksi<input type="date" value={date} onChange={e=>setDate(e.target.value)} required/></label><label>Deskripsi jurnal<input value={memo} onChange={e=>setMemo(e.target.value)} placeholder="Contoh: Pembayaran sewa kantor" required maxLength={200}/></label><label>Checker<select value={checkerId} onChange={e=>{setCheckerId(e.target.value);if(approverId===e.target.value)setApproverId('')}} required><option value="">Pilih checker aktif</option>{financeMembers.filter(member=>member.can_check&&member.user_id!==makerUserId&&member.user_id!==approverId).map(member=><option key={member.user_id} value={member.user_id}>{member.email} · {member.role}</option>)}</select></label><label>Approver<select value={approverId} onChange={e=>setApproverId(e.target.value)} required><option value="">Pilih approver aktif</option>{financeMembers.filter(member=>member.can_approve&&member.user_id!==makerUserId&&member.user_id!==checkerId).map(member=><option key={member.user_id} value={member.user_id}>{member.email} · {member.role}</option>)}</select></label></div><div className="lines-heading"><b>Rincian jurnal</b><span>Debit harus sama dengan kredit</span></div><div className="line-table"><div className="line-labels"><span>AKUN</span><span>KETERANGAN</span><span>DEBIT</span><span>KREDIT</span><span></span></div>{lines.map((line,i)=><div className="line-wrapper" key={i}><div className="line-inputs"><select value={line.account_id} onChange={e=>changeLine(setLines,i,'account_id',e.target.value)} required><option value="">Pilih akun</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}</select><input placeholder="Keterangan" value={line.description} onChange={e=>changeLine(setLines,i,'description',e.target.value)}/><input type="number" min="0" step="0.01" placeholder="0" value={line.debit} onChange={e=>changeLine(setLines,i,'debit',e.target.value)}/><input type="number" min="0" step="0.01" placeholder="0" value={line.credit} onChange={e=>changeLine(setLines,i,'credit',e.target.value)}/><button type="button" className="remove-line" disabled={lines.length<=2} onClick={()=>setLines(lines.filter((_,idx)=>idx!==i))}><X size={15}/></button></div>{requiredDimensionRules.filter(rule=>rule.account_id===line.account_id).map(rule=><label className="journal-dimension-select" key={rule.dimension_id}>Wajib: {journalDimensions.find(dimension=>dimension.id===rule.dimension_id)?.name || 'Dimensi'}<select required value={line.dimensions[rule.dimension_id]||''} onChange={event=>setLines(old=>old.map((current,index)=>index===i?{...current,dimensions:{...current.dimensions,[rule.dimension_id]:event.target.value}}:current))}><option value="">Pilih nilai dimensi</option>{journalDimensionValues.filter(value=>value.dimension_id===rule.dimension_id).map(value=><option key={value.id} value={value.id}>{value.code} · {value.name}</option>)}</select></label>)}</div>)}</div><button type="button" className="add-line" onClick={()=>setLines([...lines,blankLine()])}><Plus size={15}/>Tambah baris</button><div className="totals-row"><span>Total</span><b>{money(totals.debit)}</b><b>{money(totals.credit)}</b></div>{formMessage && <div className="notice form-notice">{formMessage}<button type="button" className="text-btn" onClick={()=>{setShowJournal(false);setActiveModule('approval-master')}}>Buka Master checker &amp; approver</button></div>}<div className="workflow-success journal-approval-note">Draft tidak langsung diposting: checker melakukan review terlebih dahulu, lalu approver menyetujui dan mem-post jurnal.</div><div className="modal-foot"><span className={Math.round((totals.debit-totals.credit)*100)===0&&totals.debit>0?'balanced':'unbalanced'}><span/>{Math.round((totals.debit-totals.credit)*100)===0&&totals.debit>0?'Seimbang':'Belum seimbang'}</span><button type="button" className="secondary-btn" onClick={()=>setShowJournal(false)}>Batal</button><button className="primary-btn compact" disabled={saving||!accounts.length}>{saving?'Menyimpan…':'Kirim ke checker'}</button></div></form></div>}
+      {showJournal && <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowJournal(false)}}><form className="journal-modal" onSubmit={createJournal}><div className="modal-head"><div><p className="eyebrow">BUKU BESAR · APPROVAL</p><h2>Draft jurnal umum</h2></div><button type="button" className="icon-btn" onClick={()=>setShowJournal(false)}><X size={20}/></button></div><div className="modal-fields workflow-modal-fields"><label>Tanggal transaksi<input type="date" value={date} onChange={e=>setDate(e.target.value)} required/></label><label>Deskripsi jurnal<input value={memo} onChange={e=>setMemo(e.target.value)} placeholder="Contoh: Pembayaran sewa kantor" required maxLength={200}/></label><label>Checker<select value={checkerId} onChange={e=>{setCheckerId(e.target.value);if(approverId===e.target.value)setApproverId('')}} required><option value="">{checkerCandidates.length ? 'Pilih checker aktif' : 'Tidak ada checker aktif selain maker'}</option>{checkerCandidates.map(member=><option key={member.user_id} value={member.user_id}>{member.email} · {member.role}</option>)}</select></label><label>Approver<select value={approverId} onChange={e=>setApproverId(e.target.value)} required><option value="">{approverCandidates.length ? 'Pilih approver aktif' : 'Tidak ada approver aktif selain maker/checker'}</option>{approverCandidates.map(member=><option key={member.user_id} value={member.user_id}>{member.email} · {member.role}</option>)}</select></label></div><div className="lines-heading"><b>Rincian jurnal</b><span>Debit harus sama dengan kredit</span></div><div className="line-table"><div className="line-labels"><span>AKUN</span><span>KETERANGAN</span><span>DEBIT</span><span>KREDIT</span><span></span></div>{lines.map((line,i)=><div className="line-wrapper" key={i}><div className="line-inputs"><select value={line.account_id} onChange={e=>changeLine(setLines,i,'account_id',e.target.value)} required><option value="">Pilih akun</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}</select><input placeholder="Keterangan" value={line.description} onChange={e=>changeLine(setLines,i,'description',e.target.value)}/><input type="number" min="0" step="0.01" placeholder="0" value={line.debit} onChange={e=>changeLine(setLines,i,'debit',e.target.value)}/><input type="number" min="0" step="0.01" placeholder="0" value={line.credit} onChange={e=>changeLine(setLines,i,'credit',e.target.value)}/><button type="button" className="remove-line" disabled={lines.length<=2} onClick={()=>setLines(lines.filter((_,idx)=>idx!==i))}><X size={15}/></button></div>{requiredDimensionRules.filter(rule=>rule.account_id===line.account_id).map(rule=><label className="journal-dimension-select" key={rule.dimension_id}>Wajib: {journalDimensions.find(dimension=>dimension.id===rule.dimension_id)?.name || 'Dimensi'}<select required value={line.dimensions[rule.dimension_id]||''} onChange={event=>setLines(old=>old.map((current,index)=>index===i?{...current,dimensions:{...current.dimensions,[rule.dimension_id]:event.target.value}}:current))}><option value="">Pilih nilai dimensi</option>{journalDimensionValues.filter(value=>value.dimension_id===rule.dimension_id).map(value=><option key={value.id} value={value.id}>{value.code} · {value.name}</option>)}</select></label>)}</div>)}</div><button type="button" className="add-line" onClick={()=>setLines([...lines,blankLine()])}><Plus size={15}/>Tambah baris</button><div className="totals-row"><span>Total</span><b>{money(totals.debit)}</b><b>{money(totals.credit)}</b></div>{formMessage && <div className="notice form-notice">{formMessage}{(isOrganizationAdmin || isSuperAdmin) && <button type="button" className="text-btn" onClick={()=>{setShowJournal(false);setActiveModule('approval-master')}}>Buka Master Pengguna &amp; Hak Akses</button>}</div>}<div className="workflow-success journal-approval-note">Draft tidak langsung diposting: checker melakukan review terlebih dahulu, lalu approver menyetujui dan mem-post jurnal.</div><div className="modal-foot"><span className={Math.round((totals.debit-totals.credit)*100)===0&&totals.debit>0?'balanced':'unbalanced'}><span/>{Math.round((totals.debit-totals.credit)*100)===0&&totals.debit>0?'Seimbang':'Belum seimbang'}</span><button type="button" className="secondary-btn" onClick={()=>setShowJournal(false)}>Batal</button><button className="primary-btn compact" disabled={saving||!accounts.length}>{saving?'Menyimpan…':'Kirim ke checker'}</button></div></form></div>}
     </div>;
 }
 
