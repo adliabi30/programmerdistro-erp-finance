@@ -34,7 +34,7 @@ export default function ApprovalMaster() {
   const [errorMessage, setErrorMessage] = useState('');
   const [notice, setNotice] = useState('');
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (preferredOrganizationId?: string) => {
     setLoading(true);
     setErrorMessage('');
     if (!supabase) {
@@ -61,6 +61,7 @@ export default function ApprovalMaster() {
       ? currentContext.organization_id
       : '';
     setIsSuperAdmin(superAdmin);
+    let organizationIdForMembers = currentOrganizationId;
 
     if (superAdmin) {
       const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
@@ -95,22 +96,34 @@ export default function ApprovalMaster() {
       }
       const organizationRows = result.organizations || [];
       setOrganizations(organizationRows);
-      setNewUserOrganizationId(current => organizationRows.some(item => item.id === current)
-        ? current
+      organizationIdForMembers = organizationRows.some(item => item.id === preferredOrganizationId)
+        ? preferredOrganizationId || ''
         : organizationRows.some(item => item.id === currentOrganizationId)
           ? currentOrganizationId
-          : organizationRows[0]?.id || '');
-      if (organizationRows.length === 0) {
+          : organizationRows[0]?.id || '';
+      setNewUserOrganizationId(organizationIdForMembers);
+      if (!organizationIdForMembers) {
         setErrorMessage('Belum ada organisasi yang dapat dipilih untuk pengguna baru.');
+        setMembers([]);
+        setDrafts({});
+        setLoading(false);
+        return;
       }
     } else {
       setOrganizations([]);
       setNewUserOrganizationId('');
     }
 
-    const { data, error } = await supabase.rpc('get_organization_user_access');
+    const { data, error } = superAdmin
+      ? await supabase.rpc('get_admin_organization_user_access', {
+        p_organization_id: organizationIdForMembers,
+      })
+      : await supabase.rpc('get_organization_user_access');
     if (error) {
-      setErrorMessage(`Gagal memuat master pengguna: ${error.message}. Pastikan migrasi master akses pengguna sudah diterapkan.`);
+      const migrationHint = superAdmin
+        ? 'Pastikan migrasi 202612050016_admin_organization_members.sql sudah diterapkan.'
+        : 'Pastikan migrasi master akses pengguna sudah diterapkan.';
+      setErrorMessage(`Gagal memuat master pengguna: ${error.message}. ${migrationHint}`);
       setLoading(false);
       return;
     }
@@ -143,20 +156,29 @@ export default function ApprovalMaster() {
     setSavingUser(member.user_id);
     setErrorMessage('');
     setNotice('');
-    const { error } = await supabase.rpc('set_organization_user_access', {
-      p_user_id: member.user_id,
-      p_membership_role: draft.membership_role,
-      p_status: draft.status,
-      p_can_check: draft.can_check,
-      p_can_approve: draft.can_approve,
-    });
+    const { error } = isSuperAdmin
+      ? await supabase.rpc('set_admin_organization_user_access', {
+        p_organization_id: newUserOrganizationId,
+        p_user_id: member.user_id,
+        p_membership_role: draft.membership_role,
+        p_status: draft.status,
+        p_can_check: draft.can_check,
+        p_can_approve: draft.can_approve,
+      })
+      : await supabase.rpc('set_organization_user_access', {
+        p_user_id: member.user_id,
+        p_membership_role: draft.membership_role,
+        p_status: draft.status,
+        p_can_check: draft.can_check,
+        p_can_approve: draft.can_approve,
+      });
     setSavingUser('');
     if (error) {
       setErrorMessage(`Gagal menyimpan akses ${member.email}: ${error.message}`);
       return;
     }
     setNotice(`Hak akses ${member.email} berhasil diperbarui.`);
-    await load();
+    await load(isSuperAdmin ? newUserOrganizationId : undefined);
   }
 
   async function addUser(event: React.FormEvent<HTMLFormElement>) {
@@ -212,7 +234,7 @@ export default function ApprovalMaster() {
           newUserCanApprove ? 'Approver' : '',
         ].filter(Boolean).join(' dan ') || 'Finance'} sudah ditetapkan untuk akun tersebut.`
         : result.message || `${email} berhasil ditambahkan sebagai Finance.`);
-      await load();
+      await load(isSuperAdmin ? newUserOrganizationId : undefined);
     } catch (error) {
       setErrorMessage(error instanceof Error ? `Gagal menghubungi server: ${error.message}` : 'Gagal menghubungi server untuk menambahkan pengguna.');
     } finally {
@@ -244,13 +266,23 @@ export default function ApprovalMaster() {
         <button className="secondary-btn" type="button" onClick={() => void load()} disabled={Boolean(savingUser) || addingUser}>Muat ulang</button>
       </div>
     </div>
+    {isSuperAdmin && <section className="panel workflow-panel">
+      <div className="panel-head"><div><h2>Organisasi yang dikelola</h2><p>Daftar anggota dan tindakan pada halaman ini mengikuti organisasi yang dipilih.</p></div></div>
+      <label>Organisasi
+        <select
+          value={newUserOrganizationId}
+          onChange={event => void load(event.target.value)}
+          disabled={Boolean(savingUser) || addingUser}
+          required
+        >
+          <option value="">Pilih organisasi</option>
+          {organizations.map(organization => <option value={organization.id} key={organization.id}>{organization.name} · {organization.id}</option>)}
+        </select>
+      </label>
+    </section>}
     {showAddUser && <section className="panel workflow-panel">
       <div className="panel-head"><div><h2>Tambah pengguna</h2><p>Atur hak Finance, Checker, dan Approver sekarang. Hak persetujuan hanya dapat diberikan kepada pengguna aktif Finance/Admin.</p></div></div>
       <form className="workflow-form" onSubmit={addUser}>
-        {isSuperAdmin && <label>Organisasi tujuan<select value={newUserOrganizationId} onChange={event => setNewUserOrganizationId(event.target.value)} required>
-          <option value="">Pilih organisasi</option>
-          {organizations.map(organization => <option value={organization.id} key={organization.id}>{organization.name} · {organization.id}</option>)}
-        </select></label>}
         <label>Email pengguna<input type="email" autoComplete="email" value={newUserEmail} onChange={event => setNewUserEmail(event.target.value)} placeholder="nama@perusahaan.co.id" required/></label>
         <div className="workflow-actions">
           <label className="approval-master-checkbox" style={{ display: 'inline-flex', alignItems: 'center' }}>
