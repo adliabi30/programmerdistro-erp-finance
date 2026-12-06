@@ -25,6 +25,8 @@ export default function ApprovalMaster() {
   const [addingUser, setAddingUser] = useState(false);
   const [showAddUser, setShowAddUser] = useState(false);
   const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserCanCheck, setNewUserCanCheck] = useState(false);
+  const [newUserCanApprove, setNewUserCanApprove] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -120,7 +122,12 @@ export default function ApprovalMaster() {
           Authorization: `Bearer ${sessionData.session.access_token}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ email, role: 'finance' }),
+        body: JSON.stringify({
+          email,
+          role: 'finance',
+          can_check: newUserCanCheck,
+          can_approve: newUserCanApprove,
+        }),
       });
       const result = await response.json() as { error?: string; message?: string; invited?: boolean };
       if (!response.ok) {
@@ -128,11 +135,16 @@ export default function ApprovalMaster() {
         return;
       }
       setNewUserEmail('');
+      setNewUserCanCheck(false);
+      setNewUserCanApprove(false);
       setShowAddUser(false);
       setNotice(result.invited
-        ? `Undangan Finance dikirim ke ${email}. Pengguna akan muncul di daftar setelah menerima undangan dan menyelesaikan pendaftaran.`
+        ? `Undangan Finance dikirim ke ${email}. Hak ${[
+          newUserCanCheck ? 'Checker' : '',
+          newUserCanApprove ? 'Approver' : '',
+        ].filter(Boolean).join(' dan ') || 'Finance'} sudah ditetapkan untuk akun tersebut.`
         : result.message || `${email} berhasil ditambahkan sebagai Finance.`);
-      if (!result.invited) await load();
+      await load();
     } catch (error) {
       setErrorMessage(error instanceof Error ? `Gagal menghubungi server: ${error.message}` : 'Gagal menghubungi server untuk menambahkan pengguna.');
     } finally {
@@ -165,11 +177,22 @@ export default function ApprovalMaster() {
       </div>
     </div>
     {showAddUser && <section className="panel workflow-panel">
-      <div className="panel-head"><div><h2>Undang pengguna Finance</h2><p>Pengguna baru akan ditambahkan ke organisasi ini dengan role Finance.</p></div></div>
+      <div className="panel-head"><div><h2>Tambah pengguna</h2><p>Atur hak Finance, Checker, dan Approver sekarang. Hak persetujuan hanya dapat diberikan kepada pengguna aktif Finance/Admin.</p></div></div>
       <form className="workflow-form" onSubmit={addUser}>
         <label>Email pengguna<input type="email" autoComplete="email" value={newUserEmail} onChange={event => setNewUserEmail(event.target.value)} placeholder="nama@perusahaan.co.id" required/></label>
         <div className="workflow-actions">
-          <button className="primary-btn compact" type="submit" disabled={addingUser}>{addingUser ? 'Mengirim undangan…' : 'Kirim undangan'}</button>
+          <label className="approval-master-checkbox" style={{ display: 'inline-flex', alignItems: 'center' }}>
+            <input type="checkbox" checked disabled style={{ width: 'auto', height: 'auto' }}/>Finance
+          </label>
+          <label className="approval-master-checkbox" style={{ display: 'inline-flex', alignItems: 'center' }}>
+            <input type="checkbox" checked={newUserCanCheck} onChange={event => setNewUserCanCheck(event.target.checked)} style={{ width: 'auto', height: 'auto' }}/>Checker
+          </label>
+          <label className="approval-master-checkbox" style={{ display: 'inline-flex', alignItems: 'center' }}>
+            <input type="checkbox" checked={newUserCanApprove} onChange={event => setNewUserCanApprove(event.target.checked)} style={{ width: 'auto', height: 'auto' }}/>Approver
+          </label>
+        </div>
+        <div className="workflow-actions">
+          <button className="primary-btn compact" type="submit" disabled={addingUser}>{addingUser ? 'Menambahkan…' : 'Tambah pengguna'}</button>
           <button className="secondary-btn" type="button" onClick={() => setShowAddUser(false)} disabled={addingUser}>Batal</button>
         </div>
       </form>
@@ -185,7 +208,7 @@ export default function ApprovalMaster() {
       <div className="metric-card"><div className="metric-label">Approver aktif</div><div className="metric-value">{approverCount}</div><div className="metric-foot">Tidak termasuk maker/checker pada draftnya</div></div>
     </div>
     {!hasDistinctApprovalPair && <div className="notice approval-master-warning" role="status">
-      Draft dibuat oleh akun Anda, sehingga perlu dua anggota aktif lain yang berbeda: satu dengan hak Checker dan satu dengan hak Approver. Aktifkan hak pada anggota Finance/Admin yang sudah terdaftar, atau gunakan “Tambah Pengguna” untuk mengundang anggota Finance. Anggota baru baru dapat dipilih setelah menerima undangan dan bergabung.
+      Draft dibuat oleh akun Anda, sehingga perlu dua anggota aktif lain yang berbeda: satu dengan hak Checker dan satu dengan hak Approver. Berikan hak tersebut saat menambahkan pengguna, atau aktifkan hak bagi anggota yang sudah ada.
     </div>}
     <section className="panel workflow-panel">
       <div className="panel-head"><div><h2>Daftar pengguna organisasi</h2><p>Akun yang ditangguhkan tidak dapat mengakses data organisasi maupun dipilih dalam alur persetujuan.</p></div><span className="module-record-count">{members.length} pengguna</span></div>

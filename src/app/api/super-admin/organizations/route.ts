@@ -80,15 +80,26 @@ export async function POST(request: NextRequest) {
   if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
     return jsonError('Body request harus berupa objek JSON.', 400);
   }
-  const body = rawBody as { email?: unknown; role?: unknown; organization_id?: unknown };
+  const body = rawBody as {
+    email?: unknown;
+    role?: unknown;
+    organization_id?: unknown;
+    can_check?: unknown;
+    can_approve?: unknown;
+  };
 
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
   const role = body.role;
+  const canCheck = body.can_check === undefined ? false : body.can_check;
+  const canApprove = body.can_approve === undefined ? false : body.can_approve;
   const organizationId = typeof body.organization_id === 'string'
     ? body.organization_id
     : context.organizationId || '';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return jsonError('Alamat email tidak valid.', 400);
   if (role !== 'admin' && role !== 'finance') return jsonError('Role harus admin atau finance.', 400);
+  if (typeof canCheck !== 'boolean' || typeof canApprove !== 'boolean') {
+    return jsonError('Hak Checker dan Approver harus berupa pilihan aktif/nonaktif.', 400);
+  }
   if (!context.isSuperAdmin && role !== 'finance') {
     return jsonError('Admin organisasi hanya dapat menambahkan pengguna dengan role Finance.', 403);
   }
@@ -134,8 +145,10 @@ export async function POST(request: NextRequest) {
         email,
         organization_id: organizationId,
         role,
+        can_check: canCheck,
+        can_approve: canApprove,
         invited_by: context.user.id,
-        expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+        expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
       });
     if (pendingInviteError) {
       return jsonError(`Gagal menyiapkan undangan aman: ${pendingInviteError.message}`, 500);
@@ -154,13 +167,6 @@ export async function POST(request: NextRequest) {
     }
     targetUser = data.user;
     invited = true;
-    const { error: cleanupError } = await context.admin
-      .from('super_admin_pending_invites')
-      .delete()
-      .eq('invite_token', inviteToken);
-    if (cleanupError) {
-      return jsonError(`Undangan Auth sudah dikirim, tetapi pembersihan token undangan tertunda gagal: ${cleanupError.message}`, 500);
-    }
   }
 
   const { data: existingMembership, error: membershipReadError } = await context.admin
@@ -188,6 +194,8 @@ export async function POST(request: NextRequest) {
       access_role: role,
       status: 'active',
       can_finance: true,
+      can_check: canCheck,
+      can_approve: canApprove,
       updated_by: context.user.id,
       updated_at: new Date().toISOString(),
     })
@@ -199,6 +207,20 @@ export async function POST(request: NextRequest) {
     return jsonError(`Keanggotaan berhasil disimpan, tetapi status akses gagal diaktifkan: ${accessError?.message || 'Rekaman akses tidak ditemukan.'}`, 500);
   }
 
+  const { error: assignmentError } = await context.admin
+    .from('finance_approval_assignments')
+    .upsert({
+      organization_id: organizationId,
+      user_id: targetUser.id,
+      can_check: canCheck,
+      can_approve: canApprove,
+      created_by: context.user.id,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'organization_id,user_id' });
+  if (assignmentError) {
+    return jsonError(`Keanggotaan berhasil disimpan, tetapi hak Checker/Approver gagal disimpan: ${assignmentError.message}`, 500);
+  }
+
   const action = invited || !existingMembership ? 'INSERT' : 'UPDATE';
   const { error: auditError } = await context.admin.from('audit_logs').insert({
     organization_id: organizationId,
@@ -206,7 +228,7 @@ export async function POST(request: NextRequest) {
     action,
     table_name: 'memberships',
     before_data: !invited && existingMembership ? { user_id: targetUser.id, role: existingMembership.role } : null,
-    after_data: { user_id: targetUser.id, email, role, status: 'active' },
+    after_data: { user_id: targetUser.id, email, role, status: 'active', can_check: canCheck, can_approve: canApprove },
   });
   if (auditError) {
     return jsonError(`Keanggotaan berhasil disimpan, tetapi audit log gagal: ${auditError.message}`, 500);
@@ -216,8 +238,10 @@ export async function POST(request: NextRequest) {
     email,
     role,
     invited,
+    can_check: canCheck,
+    can_approve: canApprove,
     message: invited
-      ? 'Undangan Auth terkirim dan role organisasi berhasil ditetapkan.'
-      : 'Role organisasi berhasil ditetapkan untuk user yang sudah terdaftar.',
+      ? `Undangan Auth terkirim; role ${role === 'finance' ? 'Finance' : 'Admin'} dan hak Checker/Approver sudah ditetapkan.`
+      : 'Pengguna, role organisasi, dan hak Checker/Approver berhasil disimpan.',
   }, { status: invited ? 201 : 200 });
 }

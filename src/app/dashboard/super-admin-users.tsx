@@ -11,6 +11,8 @@ export default function SuperAdminUsers() {
   const [organizationId, setOrganizationId] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<'admin' | 'finance'>('finance');
+  const [canCheck, setCanCheck] = useState(false);
+  const [canApprove, setCanApprove] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -88,7 +90,13 @@ export default function SuperAdminUsers() {
           Authorization: `Bearer ${sessionData.session.access_token}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ organization_id: organizationId, email: email.trim(), role }),
+        body: JSON.stringify({
+          organization_id: organizationId,
+          email: email.trim(),
+          role,
+          can_check: canCheck,
+          can_approve: canApprove,
+        }),
       });
     } catch (error) {
       setSaving(false);
@@ -110,6 +118,8 @@ export default function SuperAdminUsers() {
     }
     setNotice(result.message || 'Role pengguna berhasil disimpan.');
     setEmail('');
+    setCanCheck(false);
+    setCanApprove(false);
   }
 
   if (loading) return <div className="content"><div className="panel module-empty">Memeriksa akses dan memuat organisasi…</div></div>;
@@ -134,6 +144,14 @@ export default function SuperAdminUsers() {
         </select></label>
         <label>Email pengguna<input type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="nama@perusahaan.co.id" required/></label>
         <label>Role organisasi<select value={role} onChange={event => setRole(event.target.value as 'admin' | 'finance')}><option value="finance">Finance</option><option value="admin">Admin</option></select></label>
+        <div className="workflow-actions">
+          <label className="approval-master-checkbox" style={{ display: 'inline-flex', alignItems: 'center' }}>
+            <input type="checkbox" checked={canCheck} onChange={event => setCanCheck(event.target.checked)} style={{ width: 'auto', height: 'auto' }}/>Checker
+          </label>
+          <label className="approval-master-checkbox" style={{ display: 'inline-flex', alignItems: 'center' }}>
+            <input type="checkbox" checked={canApprove} onChange={event => setCanApprove(event.target.checked)} style={{ width: 'auto', height: 'auto' }}/>Approver
+          </label>
+        </div>
         <div className="workflow-actions"><button className="primary-btn compact" disabled={saving}>{saving ? 'Menyimpan…' : 'Undang / tambahkan user'}</button></div>
       </form> : <div className="workflow-empty">Belum ada organisasi yang dapat dikelola.</div>}
     </section>
