@@ -202,7 +202,9 @@ export default function DashboardPage() {
       { id: 'recurring' as const, label: 'Recurring journal', icon: <Repeat size={17}/> },
       { id: 'accrual' as const, label: 'Accrual & auto-reversal', icon: <RotateCcw size={17}/> },
       { id: 'approval' as const, label: 'Maker · Checker · Approver', icon: <Workflow size={17}/> },
-      ...((isOrganizationAdmin || isSuperAdmin) ? [{ id: 'approval-master' as const, label: 'Master Pengguna & Hak Akses', icon: <ShieldCheck size={17}/> }] : []),
+    ] },
+    { title: 'DATA MASTER', items: [
+      { id: 'approval-master' as const, label: 'Data Master Pengguna', icon: <ShieldCheck size={17}/> },
     ] },
     { title: 'OPERASIONAL', items: [
       { id: 'ap' as const, label: 'Hutang usaha · AP', icon: <CircleDollarSign size={17}/> },

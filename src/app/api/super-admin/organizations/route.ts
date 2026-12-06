@@ -35,41 +35,18 @@ async function authorize(request: NextRequest): Promise<SuperAdminContext | Next
   const admin = createClient(projectUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const { data: isSuperAdmin, error: roleError } = await authClient.rpc('is_platform_super_admin');
-  if (roleError) {
-    return jsonError(`Gagal memverifikasi role Super Admin melalui RPC is_platform_super_admin: ${roleError.message}. Pastikan migrasi 202612050009_user_access_master.sql sudah diterapkan dan fungsi dapat diakses role authenticated.`, 503);
+  const { data: contextRows, error: contextError } = await authClient.rpc('get_current_organization_admin_context');
+  if (contextError) {
+    return jsonError(`Gagal memverifikasi akses organisasi: ${contextError.message}. Pastikan migrasi 202612050011_admin_access_context.sql sudah diterapkan.`, 503);
   }
-  const { data: memberships, error: membershipError } = await authClient
-    .from('memberships')
-    .select('organization_id,role')
-    .eq('user_id', authData.user.id)
-    .order('created_at');
-  if (membershipError) return jsonError(`Gagal memeriksa keanggotaan organisasi: ${membershipError.message}`, 500);
-
-  const membershipRows = memberships || [];
-  const { data: accessRows, error: accessError } = membershipRows.length
-    ? await authClient
-      .from('organization_user_access')
-      .select('organization_id,access_role,status')
-      .in('organization_id', membershipRows.map(membership => membership.organization_id))
-    : { data: [], error: null };
-  if (accessError) return jsonError(`Gagal memeriksa status anggota organisasi: ${accessError.message}`, 500);
-
-  let organizationId: string | null = null;
-  let isOrganizationAdmin = false;
-  for (const membership of membershipRows) {
-    const access = (accessRows || []).find(row => row.organization_id === membership.organization_id);
-    if (access?.status === 'active' && isSuperAdmin) {
-      organizationId = membership.organization_id;
-      break;
-    }
-    if (access?.status === 'active' && membership.role === 'admin' && access.access_role === 'admin') {
-      organizationId = membership.organization_id;
-      isOrganizationAdmin = true;
-      break;
-    }
+  const currentContext = Array.isArray(contextRows) ? contextRows[0] : null;
+  const isSuperAdmin = currentContext?.is_super_admin === true;
+  const organizationId = typeof currentContext?.organization_id === 'string'
+    ? currentContext.organization_id
+    : null;
+  if (!isSuperAdmin && !organizationId) {
+    return jsonError('Akses hanya untuk Admin organisasi aktif atau Super Admin.', 403);
   }
-  if (!isSuperAdmin && !isOrganizationAdmin) return jsonError('Akses hanya untuk Super Admin atau Admin organisasi aktif.', 403);
   return { user: authData.user, admin, isSuperAdmin, organizationId };
 }
 
