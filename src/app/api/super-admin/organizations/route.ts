@@ -4,7 +4,12 @@ import { createClient, type SupabaseClient, type User } from '@supabase/supabase
 
 export const runtime = 'nodejs';
 
-type SuperAdminContext = { user: User; admin: SupabaseClient<any, 'public'> };
+type SuperAdminContext = {
+  user: User;
+  admin: SupabaseClient<any, 'public'>;
+  isSuperAdmin: boolean;
+  organizationId: string | null;
+};
 
 function jsonError(message: string, status: number) {
   return NextResponse.json({ error: message }, { status });
@@ -37,8 +42,40 @@ async function authorize(request: NextRequest): Promise<SuperAdminContext | Next
     .eq('status', 'active')
     .maybeSingle();
   if (roleError) return jsonError(`Gagal memverifikasi role Super Admin: ${roleError.message}`, 500);
-  if (!platformRole) return jsonError('Akses Super Admin tidak diizinkan untuk pengguna ini.', 403);
-  return { user: authData.user, admin };
+  const isSuperAdmin = Boolean(platformRole);
+  const { data: memberships, error: membershipError } = await admin
+    .from('memberships')
+    .select('organization_id,role')
+    .eq('user_id', authData.user.id)
+    .order('created_at');
+  if (membershipError) return jsonError(`Gagal memeriksa keanggotaan organisasi: ${membershipError.message}`, 500);
+
+  const membershipRows = memberships || [];
+  const { data: accessRows, error: accessError } = membershipRows.length
+    ? await admin
+      .from('organization_user_access')
+      .select('organization_id,access_role,status')
+      .eq('user_id', authData.user.id)
+      .in('organization_id', membershipRows.map(membership => membership.organization_id))
+    : { data: [], error: null };
+  if (accessError) return jsonError(`Gagal memeriksa status anggota organisasi: ${accessError.message}`, 500);
+
+  let organizationId: string | null = null;
+  let isOrganizationAdmin = false;
+  for (const membership of membershipRows) {
+    const access = (accessRows || []).find(row => row.organization_id === membership.organization_id);
+    if (access?.status === 'active' && isSuperAdmin) {
+      organizationId = membership.organization_id;
+      break;
+    }
+    if (access?.status === 'active' && membership.role === 'admin' && access.access_role === 'admin') {
+      organizationId = membership.organization_id;
+      isOrganizationAdmin = true;
+      break;
+    }
+  }
+  if (!isSuperAdmin && !isOrganizationAdmin) return jsonError('Akses hanya untuk Super Admin atau Admin organisasi aktif.', 403);
+  return { user: authData.user, admin, isSuperAdmin, organizationId };
 }
 
 function isResponse(value: SuperAdminContext | NextResponse): value is NextResponse {
@@ -48,6 +85,7 @@ function isResponse(value: SuperAdminContext | NextResponse): value is NextRespo
 export async function GET(request: NextRequest) {
   const context = await authorize(request);
   if (isResponse(context)) return context;
+  if (!context.isSuperAdmin) return jsonError('Daftar seluruh organisasi hanya tersedia untuk Super Admin.', 403);
 
   const { data, error } = await context.admin
     .from('organizations')
@@ -74,9 +112,17 @@ export async function POST(request: NextRequest) {
 
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
   const role = body.role;
-  const organizationId = typeof body.organization_id === 'string' ? body.organization_id : '';
+  const organizationId = typeof body.organization_id === 'string'
+    ? body.organization_id
+    : context.organizationId || '';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return jsonError('Alamat email tidak valid.', 400);
   if (role !== 'admin' && role !== 'finance') return jsonError('Role harus admin atau finance.', 400);
+  if (!context.isSuperAdmin && role !== 'finance') {
+    return jsonError('Admin organisasi hanya dapat menambahkan pengguna dengan role Finance.', 403);
+  }
+  if (!context.isSuperAdmin && organizationId !== context.organizationId) {
+    return jsonError('Admin organisasi hanya dapat menambahkan pengguna ke organisasinya sendiri.', 403);
+  }
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(organizationId)) {
     return jsonError('Organisasi tidak valid.', 400);
   }

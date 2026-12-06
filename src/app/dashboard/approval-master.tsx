@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { Plus } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
 type UserAccess = {
@@ -21,6 +22,9 @@ export default function ApprovalMaster() {
   const [actorId, setActorId] = useState('');
   const [loading, setLoading] = useState(true);
   const [savingUser, setSavingUser] = useState('');
+  const [addingUser, setAddingUser] = useState(false);
+  const [showAddUser, setShowAddUser] = useState(false);
+  const [newUserEmail, setNewUserEmail] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -90,8 +94,61 @@ export default function ApprovalMaster() {
     await load();
   }
 
-  const checkerCount = members.filter(member => member.status === 'active' && member.can_check).length;
-  const approverCount = members.filter(member => member.status === 'active' && member.can_approve).length;
+  async function addUser(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setErrorMessage('');
+    setNotice('');
+    if (!supabase) {
+      setErrorMessage('Supabase belum dikonfigurasi.');
+      return;
+    }
+    const email = newUserEmail.trim().toLowerCase();
+    if (!email) {
+      setErrorMessage('Masukkan email pengguna.');
+      return;
+    }
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError || !sessionData.session) {
+      setErrorMessage(sessionError?.message || 'Sesi login tidak ditemukan. Silakan masuk kembali.');
+      return;
+    }
+    setAddingUser(true);
+    try {
+      const response = await fetch('/api/super-admin/organizations', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${sessionData.session.access_token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ email, role: 'finance' }),
+      });
+      const result = await response.json() as { error?: string; message?: string; invited?: boolean };
+      if (!response.ok) {
+        setErrorMessage(result.error || `Gagal menambahkan pengguna (HTTP ${response.status}).`);
+        return;
+      }
+      setNewUserEmail('');
+      setShowAddUser(false);
+      setNotice(result.invited
+        ? `Undangan Finance dikirim ke ${email}. Pengguna akan muncul di daftar setelah menerima undangan dan menyelesaikan pendaftaran.`
+        : result.message || `${email} berhasil ditambahkan sebagai Finance.`);
+      if (!result.invited) await load();
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? `Gagal menghubungi server: ${error.message}` : 'Gagal menghubungi server untuk menambahkan pengguna.');
+    } finally {
+      setAddingUser(false);
+    }
+  }
+
+  const checkerCount = members.filter(member => member.status === 'active' && member.can_check && member.user_id !== actorId).length;
+  const approverCount = members.filter(member => member.status === 'active' && member.can_approve && member.user_id !== actorId).length;
+  const hasDistinctApprovalPair = members.some(checker =>
+    checker.status === 'active' && checker.can_check && checker.user_id !== actorId
+    && members.some(approver =>
+      approver.status === 'active' && approver.can_approve
+      && approver.user_id !== actorId && approver.user_id !== checker.user_id
+    )
+  );
   const activeCount = members.filter(member => member.status === 'active').length;
 
   if (loading) return <div className="content"><div className="panel module-empty">Memuat master pengguna…</div></div>;
@@ -100,8 +157,23 @@ export default function ApprovalMaster() {
     <div className="page-heading">
       <div><p className="eyebrow">DATA MASTER · PENGGUNA &amp; AKSES</p><h1>Master Pengguna &amp; Hak Akses</h1>
         <p className="muted">Kelola status anggota, role organisasi, serta kewenangan checker dan approver.</p></div>
-      <button className="secondary-btn" onClick={() => void load()} disabled={Boolean(savingUser)}>Muat ulang</button>
+      <div className="workflow-actions">
+        <button className="primary-btn compact" type="button" onClick={() => setShowAddUser(open => !open)} disabled={addingUser}>
+          <Plus size={16}/>Tambah Pengguna
+        </button>
+        <button className="secondary-btn" type="button" onClick={() => void load()} disabled={Boolean(savingUser) || addingUser}>Muat ulang</button>
+      </div>
     </div>
+    {showAddUser && <section className="panel workflow-panel">
+      <div className="panel-head"><div><h2>Undang pengguna Finance</h2><p>Pengguna baru akan ditambahkan ke organisasi ini dengan role Finance.</p></div></div>
+      <form className="workflow-form" onSubmit={addUser}>
+        <label>Email pengguna<input type="email" autoComplete="email" value={newUserEmail} onChange={event => setNewUserEmail(event.target.value)} placeholder="nama@perusahaan.co.id" required/></label>
+        <div className="workflow-actions">
+          <button className="primary-btn compact" type="submit" disabled={addingUser}>{addingUser ? 'Mengirim undangan…' : 'Kirim undangan'}</button>
+          <button className="secondary-btn" type="button" onClick={() => setShowAddUser(false)} disabled={addingUser}>Batal</button>
+        </div>
+      </form>
+    </section>}
     <div className="setup-banner workflow-simulation-banner">
       <span><b>Role organisasi dan hak approval</b><small>Super Admin adalah role platform. Admin, Finance, dan Viewer adalah role organisasi; Checker dan Approver merupakan hak kerja tambahan untuk anggota aktif Admin atau Finance. Pengguna baru mendaftar sebagai Finance.</small></span>
     </div>
@@ -112,8 +184,8 @@ export default function ApprovalMaster() {
       <div className="metric-card"><div className="metric-label">Checker aktif</div><div className="metric-value">{checkerCount}</div><div className="metric-foot">Tidak termasuk maker pada draftnya</div></div>
       <div className="metric-card"><div className="metric-label">Approver aktif</div><div className="metric-value">{approverCount}</div><div className="metric-foot">Tidak termasuk maker/checker pada draftnya</div></div>
     </div>
-    {(checkerCount === 0 || approverCount === 0) && <div className="notice approval-master-warning" role="status">
-      Aktifkan setidaknya satu checker dan satu approver. Satu draft memerlukan maker, checker, dan approver yang berbeda.
+    {!hasDistinctApprovalPair && <div className="notice approval-master-warning" role="status">
+      Draft dibuat oleh akun Anda, sehingga perlu dua anggota aktif lain yang berbeda: satu dengan hak Checker dan satu dengan hak Approver. Aktifkan hak pada anggota Finance/Admin yang sudah terdaftar, atau gunakan “Tambah Pengguna” untuk mengundang anggota Finance. Anggota baru baru dapat dipilih setelah menerima undangan dan bergabung.
     </div>}
     <section className="panel workflow-panel">
       <div className="panel-head"><div><h2>Daftar pengguna organisasi</h2><p>Akun yang ditangguhkan tidak dapat mengakses data organisasi maupun dipilih dalam alur persetujuan.</p></div><span className="module-record-count">{members.length} pengguna</span></div>
