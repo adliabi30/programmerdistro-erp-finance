@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
-import { Activity, ArrowDownLeft, ArrowUpRight, BookOpen, CalendarClock, ChevronDown, CircleDollarSign, CircleHelp, FileDown, Landmark, LayoutDashboard, LogOut, Menu, Package, Percent, Plus, Repeat, RotateCcw, ScrollText, Search, Settings2, ShieldCheck, Tags, Wallet, Workflow, X } from 'lucide-react';
+import { Activity, ArrowDownLeft, ArrowUpRight, BookOpen, Building2, CalendarClock, ChevronDown, CircleDollarSign, CircleHelp, FileDown, Landmark, LayoutDashboard, LogOut, Menu, Package, Percent, Plus, Repeat, RotateCcw, ScrollText, Search, Settings2, ShieldCheck, Tags, Wallet, Workflow, X } from 'lucide-react';
 import { Account, isConfigured, Journal, money, supabase } from '@/lib/supabase';
 import ModuleWorkspace, { type ModuleId } from './module-workspace';
 import FinanceWorkflows, { type WorkflowModule } from './finance-workflows';
 import ApprovalMaster from './approval-master';
 import SuperAdminUsers from './super-admin-users';
+import OrganizationMaster from './organization-master';
 import OperationsWorkspace, { type OperationsModule } from './operations-workspace';
 import GovernanceWorkspace, { type GovernanceModule } from './governance-workspace';
 
@@ -221,6 +222,7 @@ export default function DashboardPage() {
       { id: 'help' as const, label: 'Pusat bantuan', icon: <CircleHelp size={17}/> },
     ] },
     { title: 'SUPER ADMIN', items: isSuperAdmin ? [
+      { id: 'organization-master' as const, label: 'Data Master Organisasi', icon: <Building2 size={17}/> },
       { id: 'super-admin' as const, label: 'Tambah Pengguna', icon: <ShieldCheck size={17}/> },
     ] : [] },
   ];
@@ -346,6 +348,8 @@ export default function DashboardPage() {
       <footer className="footer">Neraca Finance Workspace <span>•</span> MVP 0.1 <span className="footer-right">Data diperbarui saat halaman dibuka</span></footer></div>
         : activeModule === 'approval-master'
           ? <ApprovalMaster/>
+        : activeModule === 'organization-master'
+          ? <OrganizationMaster/>
         : activeModule === 'super-admin'
           ? <SuperAdminUsers/>
         : isWorkflowModule(activeModule)

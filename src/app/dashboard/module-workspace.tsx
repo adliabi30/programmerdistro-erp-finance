@@ -11,6 +11,7 @@ export type ModuleId =
   | 'accrual'
   | 'approval'
   | 'approval-master'
+  | 'organization-master'
   | 'super-admin'
   | 'ap'
   | 'ar'
@@ -137,6 +138,18 @@ const configs: Record<ModuleId, ModuleConfig> = {
     table: 'organizations',
     columns: [
       { key: 'name', label: 'Organisasi' },
+      { key: 'id', label: 'ID organisasi' },
+    ],
+    orderBy: 'name',
+    empty: 'Belum ada organisasi.',
+  },
+  'organization-master': {
+    title: 'Master Organisasi',
+    description: 'Data dan status organisasi platform.',
+    table: 'organizations',
+    columns: [
+      { key: 'name', label: 'Organisasi' },
+      { key: 'status', label: 'Status' },
       { key: 'id', label: 'ID organisasi' },
     ],
     orderBy: 'name',
