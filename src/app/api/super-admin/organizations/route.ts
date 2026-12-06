@@ -9,6 +9,34 @@ import {
 
 export const runtime = 'nodejs';
 
+function formatAuthInviteError(error: unknown) {
+  const details = typeof error === 'object' && error !== null
+    ? error as Record<string, unknown>
+    : null;
+  const rawMessage: unknown = error instanceof Error
+    ? error.message
+    : typeof details?.message === 'string'
+      ? details.message
+      : typeof details?.error_description === 'string'
+        ? details.error_description
+        : typeof details?.error === 'string'
+          ? details.error
+          : '';
+  const message = typeof rawMessage === 'string' ? rawMessage.trim() : '';
+  const hasUsefulMessage = message !== '' && message !== '{}' && message !== '[object Object]';
+  const extraDetails = [details?.details, details?.hint]
+    .filter((value): value is string => typeof value === 'string' && value.trim() !== '')
+    .join(' ');
+  const status = typeof details?.status === 'number' ? `HTTP ${details.status}` : '';
+  const code = typeof details?.code === 'string' && details.code ? `kode ${details.code}` : '';
+  const metadata = [status, code].filter(Boolean).join(', ');
+  const diagnostic = hasUsefulMessage
+    ? [message, extraDetails].filter(Boolean).join(' — ')
+    : `${extraDetails ? `${extraDetails}. ` : ''}Supabase Auth mengembalikan error tanpa pesan yang dapat dibaca${metadata ? ` (${metadata})` : ''}. Periksa Authentication → Logs di Supabase, konfigurasi SMTP/email provider, URL redirect yang diizinkan, dan log database untuk trigger bootstrap_new_user.`;
+
+  return hasUsefulMessage && metadata ? `${diagnostic} (${metadata})` : diagnostic;
+}
+
 export async function GET(request: NextRequest) {
   const context = await authorizeOrganizationAdmin(request);
   if (isOrganizationAdminResponse(context)) return context;
@@ -120,7 +148,10 @@ export async function POST(request: NextRequest) {
         .delete()
         .eq('invite_token', inviteToken);
       const cleanupNote = cleanupError ? ` Pembersihan undangan tertunda juga gagal: ${cleanupError.message}` : '';
-      return jsonError(`Gagal mengirim undangan Auth: ${error?.message || 'Supabase tidak mengembalikan user.'}${cleanupNote}`, 502);
+      const authErrorMessage = error
+        ? formatAuthInviteError(error)
+        : 'Supabase tidak mengembalikan user maupun detail error.';
+      return jsonError(`Gagal mengirim undangan Auth: ${authErrorMessage}${cleanupNote}`, 502);
     }
     targetUser = data.user;
     invited = true;
