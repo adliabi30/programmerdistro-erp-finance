@@ -14,10 +14,14 @@ type UserAccess = {
   can_approve: boolean;
   is_super_admin: boolean;
 };
+type Organization = { id: string; name: string };
 type AccessDraft = Pick<UserAccess, 'membership_role' | 'status' | 'can_check' | 'can_approve'>;
 
 export default function ApprovalMaster() {
   const [members, setMembers] = useState<UserAccess[]>([]);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [newUserOrganizationId, setNewUserOrganizationId] = useState('');
   const [drafts, setDrafts] = useState<Record<string, AccessDraft>>({});
   const [actorId, setActorId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -45,6 +49,65 @@ export default function ApprovalMaster() {
       return;
     }
     setActorId(auth.user.id);
+    const { data: contextRows, error: contextError } = await supabase.rpc('get_current_organization_admin_context');
+    if (contextError) {
+      setErrorMessage(`Gagal memeriksa organisasi aktif: ${contextError.message}`);
+      setLoading(false);
+      return;
+    }
+    const currentContext = Array.isArray(contextRows) ? contextRows[0] : null;
+    const superAdmin = currentContext?.is_super_admin === true;
+    const currentOrganizationId = typeof currentContext?.organization_id === 'string'
+      ? currentContext.organization_id
+      : '';
+    setIsSuperAdmin(superAdmin);
+
+    if (superAdmin) {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !sessionData.session) {
+        setErrorMessage(sessionError?.message || 'Sesi login tidak ditemukan. Silakan masuk kembali.');
+        setLoading(false);
+        return;
+      }
+      let response: Response;
+      try {
+        response = await fetch('/api/super-admin/organizations', {
+          headers: { Authorization: `Bearer ${sessionData.session.access_token}` },
+          cache: 'no-store',
+        });
+      } catch (error) {
+        setErrorMessage(error instanceof Error ? `Gagal memuat organisasi: ${error.message}` : 'Gagal memuat organisasi.');
+        setLoading(false);
+        return;
+      }
+      let result: { organizations?: Organization[]; error?: string };
+      try {
+        result = await response.json() as { organizations?: Organization[]; error?: string };
+      } catch {
+        setErrorMessage(`Server mengembalikan respons organisasi tidak valid (HTTP ${response.status}).`);
+        setLoading(false);
+        return;
+      }
+      if (!response.ok) {
+        setErrorMessage(result.error || `Gagal memuat organisasi (HTTP ${response.status}).`);
+        setLoading(false);
+        return;
+      }
+      const organizationRows = result.organizations || [];
+      setOrganizations(organizationRows);
+      setNewUserOrganizationId(current => organizationRows.some(item => item.id === current)
+        ? current
+        : organizationRows.some(item => item.id === currentOrganizationId)
+          ? currentOrganizationId
+          : organizationRows[0]?.id || '');
+      if (organizationRows.length === 0) {
+        setErrorMessage('Belum ada organisasi yang dapat dipilih untuk pengguna baru.');
+      }
+    } else {
+      setOrganizations([]);
+      setNewUserOrganizationId('');
+    }
+
     const { data, error } = await supabase.rpc('get_organization_user_access');
     if (error) {
       setErrorMessage(`Gagal memuat master pengguna: ${error.message}. Pastikan migrasi master akses pengguna sudah diterapkan.`);
@@ -109,6 +172,10 @@ export default function ApprovalMaster() {
       setErrorMessage('Masukkan email pengguna.');
       return;
     }
+    if (isSuperAdmin && !newUserOrganizationId) {
+      setErrorMessage('Pilih organisasi tujuan sebelum menambahkan pengguna.');
+      return;
+    }
     const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
     if (sessionError || !sessionData.session) {
       setErrorMessage(sessionError?.message || 'Sesi login tidak ditemukan. Silakan masuk kembali.');
@@ -125,6 +192,7 @@ export default function ApprovalMaster() {
         body: JSON.stringify({
           email,
           role: 'finance',
+          ...(isSuperAdmin ? { organization_id: newUserOrganizationId } : {}),
           can_check: newUserCanCheck,
           can_approve: newUserCanApprove,
         }),
@@ -179,6 +247,10 @@ export default function ApprovalMaster() {
     {showAddUser && <section className="panel workflow-panel">
       <div className="panel-head"><div><h2>Tambah pengguna</h2><p>Atur hak Finance, Checker, dan Approver sekarang. Hak persetujuan hanya dapat diberikan kepada pengguna aktif Finance/Admin.</p></div></div>
       <form className="workflow-form" onSubmit={addUser}>
+        {isSuperAdmin && <label>Organisasi tujuan<select value={newUserOrganizationId} onChange={event => setNewUserOrganizationId(event.target.value)} required>
+          <option value="">Pilih organisasi</option>
+          {organizations.map(organization => <option value={organization.id} key={organization.id}>{organization.name} · {organization.id}</option>)}
+        </select></label>}
         <label>Email pengguna<input type="email" autoComplete="email" value={newUserEmail} onChange={event => setNewUserEmail(event.target.value)} placeholder="nama@perusahaan.co.id" required/></label>
         <div className="workflow-actions">
           <label className="approval-master-checkbox" style={{ display: 'inline-flex', alignItems: 'center' }}>
