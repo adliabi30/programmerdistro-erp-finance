@@ -39,7 +39,7 @@ async function authorize(request: NextRequest): Promise<SuperAdminContext | Next
   if (roleError) {
     return jsonError(`Gagal memverifikasi role Super Admin melalui RPC is_platform_super_admin: ${roleError.message}. Pastikan migrasi 202612050009_user_access_master.sql sudah diterapkan dan fungsi dapat diakses role authenticated.`, 503);
   }
-  const { data: memberships, error: membershipError } = await admin
+  const { data: memberships, error: membershipError } = await authClient
     .from('memberships')
     .select('organization_id,role')
     .eq('user_id', authData.user.id)
@@ -48,10 +48,9 @@ async function authorize(request: NextRequest): Promise<SuperAdminContext | Next
 
   const membershipRows = memberships || [];
   const { data: accessRows, error: accessError } = membershipRows.length
-    ? await admin
+    ? await authClient
       .from('organization_user_access')
       .select('organization_id,access_role,status')
-      .eq('user_id', authData.user.id)
       .in('organization_id', membershipRows.map(membership => membership.organization_id))
     : { data: [], error: null };
   if (accessError) return jsonError(`Gagal memeriksa status anggota organisasi: ${accessError.message}`, 500);
