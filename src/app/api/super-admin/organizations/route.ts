@@ -24,6 +24,7 @@ async function authorize(request: NextRequest): Promise<SuperAdminContext | Next
   if (!token) return jsonError('Sesi login diperlukan.', 401);
 
   const authClient = createClient(projectUrl, publishableKey, {
+    global: { headers: { Authorization: `Bearer ${token}` } },
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const { data: authData, error: authError } = await authClient.auth.getUser(token);
@@ -34,15 +35,10 @@ async function authorize(request: NextRequest): Promise<SuperAdminContext | Next
   const admin = createClient(projectUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const { data: platformRole, error: roleError } = await admin
-    .from('platform_user_roles')
-    .select('user_id')
-    .eq('user_id', authData.user.id)
-    .eq('role', 'super_admin')
-    .eq('status', 'active')
-    .maybeSingle();
-  if (roleError) return jsonError(`Gagal memverifikasi role Super Admin: ${roleError.message}`, 500);
-  const isSuperAdmin = Boolean(platformRole);
+  const { data: isSuperAdmin, error: roleError } = await authClient.rpc('is_platform_super_admin');
+  if (roleError) {
+    return jsonError(`Gagal memverifikasi role Super Admin melalui RPC is_platform_super_admin: ${roleError.message}. Pastikan migrasi 202612050009_user_access_master.sql sudah diterapkan dan fungsi dapat diakses role authenticated.`, 503);
+  }
   const { data: memberships, error: membershipError } = await admin
     .from('memberships')
     .select('organization_id,role')
